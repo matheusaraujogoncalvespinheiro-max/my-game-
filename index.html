@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Eu Não Sou Um HGP — Casa (No, I'm Not a Human)</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div id="app">
+    <!-- 3D WebGL Canvas -->
+    <canvas id="gl-canvas"></canvas>
+
+    <!-- CRT Scanline + Vignette Overlay -->
+    <div class="crt-overlay" aria-hidden="true"></div>
+    <div class="vignette-overlay" aria-hidden="true"></div>
+
+    <!-- Top HUD -->
+    <header class="hud-top">
+      <div class="hud-badge">
+        <span class="dot-live" id="time-dot"></span>
+        <span id="room-name">CORREDOR PRINCIPAL</span>
+        <span class="sep">|</span>
+        <span id="time-label">NOITE</span>
+      </div>
+
+      <div class="hud-actions">
+        <button id="btn-cycle" class="hud-btn" title="Alternar entre Dia e Noite (regra das portas)">
+          ☀ / ☾ <span id="btn-cycle-text">Modo: Noite</span>
+        </button>
+        <button id="btn-flashlight" class="hud-btn active" title="Ligar/desligar lanterna (Tecla F)">
+          🔦 Lanterna [F]
+        </button>
+        <button id="btn-knock" class="hud-btn" title="Simular batida na porta da frente (Tecla B)">
+          🚪 Bater na Porta [B]
+        </button>
+        <button id="btn-map" class="hud-btn" title="Mostrar/ocultar mapa da casa (Tecla M)">
+          🗺 Mapa [M]
+        </button>
+        <button id="btn-inventory" class="hud-btn active" title="Mostrar/ocultar inventário (Tecla I)">
+          🎒 Inventário [I] (<span id="inv-badge-count">0</span>)
+        </button>
+        <button id="btn-sound" class="hud-btn" title="Ativar/silenciar áudio">
+          🔊 Som
+        </button>
+        <button id="btn-lock" class="hud-btn" title="Travar cursor (modo FPS)">
+          🎯 Modo FPS
+        </button>
+      </div>
+    </header>
+
+    <!-- Top-Left Vitals HUD (Vida + Fome) -->
+    <div id="vitals-panel" class="vitals-panel">
+      <div class="vital-row">
+        <span class="vital-label">❤️ VIDA</span>
+        <div class="health-pips" id="health-pips"></div>
+        <span class="vital-num" id="health-val">3/5</span>
+      </div>
+      <div class="vital-row">
+        <span class="vital-label">🍖 FOME</span>
+        <div class="hunger-track">
+          <div class="hunger-fill" id="hunger-fill" style="width: 65%"></div>
+        </div>
+        <span class="vital-num" id="hunger-val">65%</span>
+      </div>
+    </div>
+
+    <!-- Bottom-Left Inventory Panel -->
+    <aside id="inventory-panel" class="inventory-panel">
+      <div class="inventory-header">
+        <span>🎒 INVENTÁRIO</span>
+        <small>[I] Ocultar | [1] Comer</small>
+      </div>
+      <div id="inventory-item-row" class="inventory-item">
+        <img src="potinho.jpg" alt="Potinho Sabores" class="inv-thumb">
+        <div class="inv-info">
+          <div class="inv-title">Potinho "Sabores" <span id="inv-potinho-count" class="inv-count">x0</span></div>
+          <div class="inv-sub">Extrato de Alma 300g (+1 Vida / +35% Fome)</div>
+          <div class="inv-btns">
+            <button id="btn-eat-potinho" class="inv-btn">🍽 Comer [1]</button>
+            <button id="btn-store-potinho" class="inv-btn">❄ Guardar na Geladeira</button>
+          </div>
+        </div>
+      </div>
+      <div id="inventory-empty" class="inventory-empty">
+        Sem comida no inventário. Abra a geladeira na cozinha para pegar potinhos.
+      </div>
+    </aside>
+
+    <!-- Center Crosshair & Interaction Prompt -->
+    <div id="crosshair" class="crosshair"></div>
+    <div id="interact-prompt" class="interact-prompt hidden">
+      <span class="prompt-key">[E / Clique]</span>
+      <span id="prompt-text">Abrir porta</span>
+    </div>
+
+    <!-- Bottom Subtitle / Monologue Box (style matching balão base .png) -->
+    <div id="subtitle-box" class="subtitle-box hidden">
+      <div id="subtitle-text" class="glow-text"></div>
+    </div>
+
+    <!-- Live 3D Peephole Overlay (transparent over live WebGL canvas) -->
+    <div id="peephole-overlay" class="peephole-overlay hidden">
+      <div class="peephole-top-badge">
+        👁 OLHO MÁGICO (AO VIVO) — Arraste o mouse para espiar | [E / ESC] Afastar
+      </div>
+      <div class="peephole-bottom-bar">
+        <div id="peephole-dialog" class="glow-text"></div>
+        <div id="peephole-actions" class="modal-choices"></div>
+      </div>
+    </div>
+
+    <!-- Minimap & Quick Teleport Panel -->
+    <aside id="minimap-panel" class="minimap-panel">
+      <div class="minimap-header">
+        <span>PLANTA DA CASA</span>
+        <small>Clique p/ ir ao cômodo</small>
+      </div>
+      <canvas id="minimap-canvas" width="240" height="270"></canvas>
+      <div class="room-pills" id="room-pills"></div>
+    </aside>
+
+    <!-- Controls Help Bar -->
+    <footer class="hud-bottom">
+      <div class="controls-hint">
+        <span><b>WASD / Setas</b>: Andar</span>
+        <span><b>Arrastar Mouse</b> ou <b>Clique em Modo FPS</b>: Olhar</span>
+        <span><b>Clique / E</b>: Interagir (Portas, Cortinas, Objetos)</span>
+        <span><b>F</b>: Lanterna</span>
+        <span><b>I / 1</b>: Inventário / Comer</span>
+        <span><b>Shift</b>: Correr</span>
+      </div>
+    </footer>
+
+    <!-- Modal Overlay (Peephole, Window Peek, Visitor Dialogue, Mirror, TV, Phone, Notes) -->
+    <div id="modal-overlay" class="modal-overlay hidden" role="dialog" aria-modal="true">
+      <div id="modal-card" class="modal-card">
+        <button id="modal-close" class="modal-close" title="Fechar (ESC)">✕ FECHAR [ESC]</button>
+        <div id="modal-visual" class="modal-visual"></div>
+        <div id="modal-body" class="modal-body">
+          <h2 id="modal-title" class="glow-text"></h2>
+          <p id="modal-desc" class="glow-text-soft"></p>
+          <div id="modal-choices" class="modal-choices"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Classic scripts so index.html works seamlessly via file:// or http:// -->
+  <script src="js/math.js"></script>
+  <script src="js/audio.js"></script>
+  <script src="js/textures.js"></script>
+  <script src="js/engine.js"></script>
+  <script src="js/car_model.js"></script>
+  <script src="js/potinho_model.js"></script>
+  <script src="js/window_videos.js"></script>
+  <script src="js/house.js"></script>
+  <script src="js/exterior.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>
