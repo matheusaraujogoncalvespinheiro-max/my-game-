@@ -190,84 +190,542 @@
       addNoise(ctx, w, h, 18);
     }), true);
 
-    // 8. Interior Paneled Wood Door
-    upload('woodDoor', makeCanvas(256, 512, (ctx, w, h) => {
-      ctx.fillStyle = '#493120';
+    // 8. Elegant Interior Paneled Hardwood Door (512x1024)
+    upload('woodDoor', makeCanvas(512, 1024, (ctx, w, h) => {
+      // Rich varnished walnut base gradient
+      const baseGrad = ctx.createLinearGradient(0, 0, w, h);
+      baseGrad.addColorStop(0, '#5a3a24');
+      baseGrad.addColorStop(0.45, '#4b2f1c');
+      baseGrad.addColorStop(1, '#3b2314');
+      ctx.fillStyle = baseGrad;
       ctx.fillRect(0, 0, w, h);
-      // recessed panels
-      const drawPanel = (x, y, pw, ph) => {
-        ctx.fillStyle = '#322014';
-        ctx.fillRect(x, y, pw, ph);
-        ctx.strokeStyle = '#5e412b';
-        ctx.lineWidth = 4;
-        ctx.strokeRect(x + 4, y + 4, pw - 8, ph - 8);
-        ctx.fillStyle = '#40291a';
-        ctx.fillRect(x + 8, y + 8, pw - 16, ph - 16);
+
+      // Fine vertical wood grain across stiles & rails
+      const drawWoodGrain = (x, y, gw, gh, vertical, density, alpha) => {
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(x, y, gw, gh);
+        ctx.clip();
+        for (let i = 0; i < density; i++) {
+          const isLight = i % 3 === 0;
+          ctx.strokeStyle = isLight
+            ? `rgba(138, 92, 58, ${alpha * 0.55})`
+            : `rgba(24, 12, 6, ${alpha})`;
+          ctx.lineWidth = 1 + (i % 2) * 0.8;
+          ctx.beginPath();
+          if (vertical) {
+            const gx = x + (i / density) * gw + Math.sin(i * 1.7) * 3;
+            ctx.moveTo(gx, y);
+            ctx.bezierCurveTo(
+              gx + Math.sin(i * 0.9) * 5, y + gh * 0.33,
+              gx - Math.cos(i * 1.1) * 5, y + gh * 0.66,
+              gx + Math.sin(i * 0.5) * 3, y + gh
+            );
+          } else {
+            const gy = y + (i / density) * gh + Math.cos(i * 1.3) * 2;
+            ctx.moveTo(x, gy);
+            ctx.bezierCurveTo(
+              x + gw * 0.33, gy + Math.sin(i) * 4,
+              x + gw * 0.66, gy - Math.cos(i) * 4,
+              x + gw, gy
+            );
+          }
+          ctx.stroke();
+        }
+        ctx.restore();
       };
-      drawPanel(28, 30, 88, 185);
-      drawPanel(140, 30, 88, 185);
-      drawPanel(28, 255, 88, 210);
-      drawPanel(140, 255, 88, 210);
-      addNoise(ctx, w, h, 20);
+
+      drawWoodGrain(0, 0, w, h, true, 90, 0.28);
+
+      // Horizontal rails wood grain (top rail, lock rail, bottom rail)
+      const rails = [
+        [0, 0, w, 78],
+        [0, 442, w, 96],
+        [0, 916, w, 108]
+      ];
+      rails.forEach(([rx, ry, rw, rh]) => {
+        ctx.fillStyle = 'rgba(38, 22, 12, 0.25)';
+        ctx.fillRect(rx, ry, rw, rh);
+        drawWoodGrain(rx, ry, rw, rh, false, 18, 0.26);
+        // Subtle miter/joinery seam lines
+        ctx.fillStyle = 'rgba(18, 9, 4, 0.55)';
+        ctx.fillRect(rx, ry, rw, 2);
+        ctx.fillRect(rx, ry + rh - 2, rw, 2);
+      });
+
+      // Vertical stiles subtle sheen (left, center mullion, right)
+      const sheen = ctx.createLinearGradient(0, 0, w, 0);
+      sheen.addColorStop(0, 'rgba(0,0,0,0.28)');
+      sheen.addColorStop(0.08, 'rgba(255,215,170,0.06)');
+      sheen.addColorStop(0.5, 'rgba(255,220,180,0.09)');
+      sheen.addColorStop(0.92, 'rgba(255,215,170,0.05)');
+      sheen.addColorStop(1, 'rgba(0,0,0,0.32)');
+      ctx.fillStyle = sheen;
+      ctx.fillRect(0, 0, w, h);
+
+      // Sculpted architectural raised panels with multi-step ogee bevels
+      const drawElegantPanel = (x, y, pw, ph, archedTop) => {
+        ctx.save();
+        const r = archedTop ? Math.min(pw * 0.48, 52) : 6;
+
+        const traceShape = (ox, oy, sw, sh, rr) => {
+          ctx.beginPath();
+          if (archedTop) {
+            ctx.moveTo(ox, oy + sh);
+            ctx.lineTo(ox, oy + rr);
+            ctx.quadraticCurveTo(ox, oy, ox + sw * 0.5, oy);
+            ctx.quadraticCurveTo(ox + sw, oy, ox + sw, oy + rr);
+            ctx.lineTo(ox + sw, oy + sh);
+            ctx.closePath();
+          } else {
+            ctx.rect(ox, oy, sw, sh);
+          }
+        };
+
+        // Outer recessed channel shadow
+        traceShape(x, y, pw, ph, r);
+        ctx.fillStyle = '#24140b';
+        ctx.fill();
+
+        // Outer molding rim (warm illuminated wood)
+        traceShape(x + 6, y + 6, pw - 12, ph - 12, Math.max(4, r - 6));
+        const rimGrad = ctx.createLinearGradient(x, y, x + pw, y + ph);
+        rimGrad.addColorStop(0, '#785134');
+        rimGrad.addColorStop(0.45, '#593923');
+        rimGrad.addColorStop(1, '#2b180d');
+        ctx.fillStyle = rimGrad;
+        ctx.fill();
+
+        // Deep inner shadow groove
+        traceShape(x + 15, y + 15, pw - 30, ph - 30, Math.max(4, r - 15));
+        ctx.fillStyle = '#1e1008';
+        ctx.fill();
+
+        // Raised center panel face with bevel highlight
+        traceShape(x + 22, y + 22, pw - 44, ph - 44, Math.max(4, r - 22));
+        const faceGrad = ctx.createLinearGradient(x + 22, y + 22, x + pw - 22, y + ph - 22);
+        faceGrad.addColorStop(0, '#6a462c');
+        faceGrad.addColorStop(0.35, '#543520');
+        faceGrad.addColorStop(0.85, '#3e2515');
+        faceGrad.addColorStop(1, '#2f1b0e');
+        ctx.fillStyle = faceGrad;
+        ctx.fill();
+
+        // Fine cathedral wood grain inside the raised panel
+        ctx.save();
+        traceShape(x + 22, y + 22, pw - 44, ph - 44, Math.max(4, r - 22));
+        ctx.clip();
+        drawWoodGrain(x + 20, y + 20, pw - 40, ph - 40, true, 26, 0.24);
+        // Subtle satin varnish specular highlight
+        const spec = ctx.createLinearGradient(x + 22, y + 22, x + 22, y + ph - 22);
+        spec.addColorStop(0, 'rgba(255, 224, 185, 0.14)');
+        spec.addColorStop(0.25, 'rgba(255, 224, 185, 0.02)');
+        spec.addColorStop(1, 'rgba(0, 0, 0, 0.18)');
+        ctx.fillStyle = spec;
+        ctx.fillRect(x + 22, y + 22, pw - 44, ph - 44);
+        ctx.restore();
+
+        // Crisp bevel highlight line (top/left) & subtle gold-walnut hairline
+        traceShape(x + 22, y + 22, pw - 44, ph - 44, Math.max(4, r - 22));
+        ctx.strokeStyle = 'rgba(176, 128, 82, 0.42)';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        // Fine dark outer outline
+        traceShape(x, y, pw, ph, r);
+        ctx.strokeStyle = 'rgba(12, 6, 3, 0.72)';
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+
+        ctx.restore();
+      };
+
+      // Classic elegant 4-panel layout with graceful arched top panels
+      drawElegantPanel(52, 92, 182, 336, true);
+      drawElegantPanel(278, 92, 182, 336, true);
+      drawElegantPanel(52, 554, 182, 344, false);
+      drawElegantPanel(278, 554, 182, 344, false);
+
+      // Subtle decorative center trim inlay on the lock rail
+      ctx.strokeStyle = 'rgba(168, 128, 74, 0.22)';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(48, 460, w - 96, 60);
+
+      // Edge bevel shading around entire door perimeter
+      ctx.strokeStyle = 'rgba(15, 8, 4, 0.65)';
+      ctx.lineWidth = 8;
+      ctx.strokeRect(4, 4, w - 8, h - 8);
+      ctx.strokeStyle = 'rgba(165, 118, 76, 0.25)';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(10, 10, w - 20, h - 20);
+
+      addNoise(ctx, w, h, 14);
     }), false);
 
-    // 9. Reinforced Front Door with Peephole Plate
-    upload('frontDoor', makeCanvas(256, 512, (ctx, w, h) => {
-      ctx.fillStyle = '#2f2017';
+    // 9. Grand Reinforced Front Door with Elegant Moldings, Brass Accents & Peephole (512x1024)
+    upload('frontDoor', makeCanvas(512, 1024, (ctx, w, h) => {
+      // Deep espresso-mahogany hardwood base
+      const baseGrad = ctx.createLinearGradient(0, 0, w, h);
+      baseGrad.addColorStop(0, '#3e2418');
+      baseGrad.addColorStop(0.5, '#2f1a11');
+      baseGrad.addColorStop(1, '#21120b');
+      ctx.fillStyle = baseGrad;
       ctx.fillRect(0, 0, w, h);
-      // vertical planks
-      for (let x = 0; x < w; x += 42) {
-        ctx.fillStyle = 'rgba(15, 9, 5, 0.45)';
-        ctx.fillRect(x, 0, 3, h);
+
+      // Rich mahogany wood grain
+      for (let i = 0; i < 110; i++) {
+        const gx = (i / 110) * w;
+        ctx.strokeStyle = i % 3 === 0 ? 'rgba(115, 70, 44, 0.22)' : 'rgba(14, 6, 3, 0.36)';
+        ctx.lineWidth = 1 + (i % 2) * 0.9;
+        ctx.beginPath();
+        ctx.moveTo(gx, 0);
+        ctx.bezierCurveTo(
+          gx + Math.sin(i * 0.7) * 6, h * 0.33,
+          gx - Math.cos(i * 0.9) * 6, h * 0.66,
+          gx, h
+        );
+        ctx.stroke();
       }
-      // top & bottom reinforcement bars
-      ctx.fillStyle = '#1b1d1b';
-      ctx.fillRect(14, 150, w - 28, 16);
-      ctx.fillRect(14, 370, w - 28, 16);
-      // peephole brass ring at eye height (~1.55m on 2.2m door => ~30% from top)
-      ctx.fillStyle = '#8b7338';
-      ctx.beginPath(); ctx.arc(w / 2, 168, 14, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = '#07140d';
-      ctx.beginPath(); ctx.arc(w / 2, 168, 7, 0, Math.PI * 2); ctx.fill();
-      // chain lock
-      ctx.strokeStyle = '#6c736d';
-      ctx.lineWidth = 5;
-      ctx.beginPath(); ctx.moveTo(20, 225); ctx.quadraticCurveTo(60, 248, 95, 225); ctx.stroke();
-      addNoise(ctx, w, h, 22);
+
+      // Outer ornate brass-accented framing border
+      ctx.strokeStyle = '#140a05';
+      ctx.lineWidth = 10;
+      ctx.strokeRect(5, 5, w - 10, h - 10);
+      ctx.strokeStyle = 'rgba(182, 144, 76, 0.38)';
+      ctx.lineWidth = 2.5;
+      ctx.strokeRect(22, 22, w - 44, h - 44);
+
+      const drawGrandPanel = (x, y, pw, ph, arched) => {
+        ctx.save();
+        const r = arched ? Math.min(pw * 0.45, 72) : 0;
+        const trace = (ox, oy, sw, sh, rr) => {
+          ctx.beginPath();
+          if (arched) {
+            ctx.moveTo(ox, oy + sh);
+            ctx.lineTo(ox, oy + rr);
+            ctx.quadraticCurveTo(ox, oy, ox + sw * 0.5, oy);
+            ctx.quadraticCurveTo(ox + sw, oy, ox + sw, oy + rr);
+            ctx.lineTo(ox + sw, oy + sh);
+            ctx.closePath();
+          } else {
+            ctx.rect(ox, oy, sw, sh);
+          }
+        };
+
+        // Deep shadow recess
+        trace(x, y, pw, ph, r);
+        ctx.fillStyle = '#150a05';
+        ctx.fill();
+
+        // Sculpted mahogany molding
+        trace(x + 7, y + 7, pw - 14, ph - 14, Math.max(4, r - 7));
+        const mg = ctx.createLinearGradient(x, y, x + pw, y + ph);
+        mg.addColorStop(0, '#5e3925');
+        mg.addColorStop(0.5, '#3e2316');
+        mg.addColorStop(1, '#1d0f08');
+        ctx.fillStyle = mg;
+        ctx.fill();
+
+        // Inner dark step
+        trace(x + 17, y + 17, pw - 34, ph - 34, Math.max(4, r - 17));
+        ctx.fillStyle = '#130905';
+        ctx.fill();
+
+        // Raised center bevel
+        trace(x + 25, y + 25, pw - 50, ph - 50, Math.max(4, r - 25));
+        const fg = ctx.createLinearGradient(x + 25, y + 25, x + pw - 25, y + ph - 25);
+        fg.addColorStop(0, '#513120');
+        fg.addColorStop(0.45, '#3a2115');
+        fg.addColorStop(1, '#22120a');
+        ctx.fillStyle = fg;
+        ctx.fill();
+
+        // Thin antique gold/brass inlay pinstripe inside molding
+        trace(x + 25, y + 25, pw - 50, ph - 50, Math.max(4, r - 25));
+        ctx.strokeStyle = 'rgba(186, 148, 80, 0.42)';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.restore();
+      };
+
+      // Grand arched top panel (around peephole) + twin tall lower panels
+      drawGrandPanel(58, 72, w - 116, 360, true);
+      drawGrandPanel(58, 490, 180, 385, false);
+      drawGrandPanel(274, 490, 180, 385, false);
+
+      // Decorative horizontal carved lock rail with subtle brass line
+      ctx.fillStyle = 'rgba(15, 7, 3, 0.5)';
+      ctx.fillRect(34, 448, w - 68, 26);
+      ctx.fillStyle = 'rgba(182, 144, 76, 0.32)';
+      ctx.fillRect(58, 460, w - 116, 2);
+
+      // Ornate Antique Brass Peephole Rosette at eye height (~31% from top)
+      const py = 315;
+      const pGrad = ctx.createRadialGradient(w / 2 - 4, py - 4, 4, w / 2, py, 28);
+      pGrad.addColorStop(0, '#e5c678');
+      pGrad.addColorStop(0.55, '#9d7d38');
+      pGrad.addColorStop(1, '#4c3a16');
+      ctx.fillStyle = pGrad;
+      ctx.beginPath(); ctx.arc(w / 2, py, 26, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#2a1e0a';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+      // Peephole dark optical glass lens + tiny specular glint
+      ctx.fillStyle = '#07130d';
+      ctx.beginPath(); ctx.arc(w / 2, py, 13, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = 'rgba(165, 240, 210, 0.45)';
+      ctx.beginPath(); ctx.arc(w / 2 - 4, py - 4, 3.5, 0, Math.PI * 2); ctx.fill();
+
+      // Brushed brass kickplate along bottom of front door
+      const kpGrad = ctx.createLinearGradient(0, h - 108, 0, h - 22);
+      kpGrad.addColorStop(0, '#c8a65a');
+      kpGrad.addColorStop(0.35, '#9c7c39');
+      kpGrad.addColorStop(0.7, '#b5944b');
+      kpGrad.addColorStop(1, '#685122');
+      ctx.fillStyle = kpGrad;
+      ctx.fillRect(36, h - 104, w - 72, 76);
+      ctx.strokeStyle = '#33250e';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(36, h - 104, w - 72, 76);
+      // Corner rivets on kickplate
+      ctx.fillStyle = '#4a3817';
+      [[48, h - 92], [w - 48, h - 92], [48, h - 40], [w - 48, h - 40]].forEach(([rx, ry]) => {
+        ctx.beginPath(); ctx.arc(rx, ry, 4, 0, Math.PI * 2); ctx.fill();
+      });
+
+      addNoise(ctx, w, h, 14);
     }), false);
 
-    // 10. Heavy Pleated Curtain Fabric
-    upload('curtain', makeCanvas(256, 256, (ctx, w, h) => {
-      ctx.fillStyle = '#25352d';
+    // 9b. Elegant Door Trim / Molded Hardwood Frame Texture
+    upload('doorTrim', makeCanvas(128, 256, (ctx, w, h) => {
+      const g = ctx.createLinearGradient(0, 0, w, 0);
+      g.addColorStop(0, '#23150c');
+      g.addColorStop(0.22, '#3d2516');
+      g.addColorStop(0.5, '#4b2f1c');
+      g.addColorStop(0.78, '#362013');
+      g.addColorStop(1, '#1d1009');
+      ctx.fillStyle = g;
       ctx.fillRect(0, 0, w, h);
-      for (let x = 0; x < w; x += 24) {
-        const g = ctx.createLinearGradient(x, 0, x + 24, 0);
-        g.addColorStop(0, 'rgba(10, 16, 13, 0.65)');
-        g.addColorStop(0.45, 'rgba(58, 82, 68, 0.45)');
-        g.addColorStop(1, 'rgba(10, 16, 13, 0.65)');
-        ctx.fillStyle = g;
-        ctx.fillRect(x, 0, 24, h);
+      for (let i = 0; i < 36; i++) {
+        const x = (i / 36) * w;
+        ctx.strokeStyle = i % 2 === 0 ? 'rgba(18, 9, 4, 0.35)' : 'rgba(120, 82, 52, 0.16)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x + Math.sin(i) * 2, h);
+        ctx.stroke();
       }
-      // dusty bottom hem
-      const hem = ctx.createLinearGradient(0, h * 0.7, 0, h);
-      hem.addColorStop(0, 'rgba(0,0,0,0)');
-      hem.addColorStop(1, 'rgba(10, 12, 8, 0.6)');
-      ctx.fillStyle = hem;
-      ctx.fillRect(0, 0, w, h);
-      addNoise(ctx, w, h, 24);
+      addNoise(ctx, w, h, 10);
     }), true);
 
-    // 11. Bathroom Shower Curtain
-    upload('showerCurtain', makeCanvas(256, 256, (ctx, w, h) => {
-      ctx.fillStyle = '#76827a';
+    // 9c. Brushed Antique Brass / Gold Hardware Texture
+    upload('brassPolished', makeCanvas(128, 128, (ctx, w, h) => {
+      const g = ctx.createLinearGradient(0, 0, w, h);
+      g.addColorStop(0, '#e3c578');
+      g.addColorStop(0.35, '#b89445');
+      g.addColorStop(0.65, '#d6b667');
+      g.addColorStop(1, '#7d6126');
+      ctx.fillStyle = g;
       ctx.fillRect(0, 0, w, h);
-      for (let x = 0; x < w; x += 20) {
-        ctx.fillStyle = x % 40 === 0 ? 'rgba(255,255,255,0.12)' : 'rgba(25, 35, 30, 0.22)';
-        ctx.fillRect(x, 0, 10, h);
+      for (let y = 0; y < h; y += 2) {
+        ctx.fillStyle = y % 4 === 0 ? 'rgba(255, 244, 200, 0.08)' : 'rgba(40, 28, 8, 0.09)';
+        ctx.fillRect(0, y, w, 1);
       }
-      ctx.fillStyle = 'rgba(58, 52, 32, 0.35)';
-      ctx.fillRect(0, h - 38, w, 38);
-      addNoise(ctx, w, h, 26);
+      addNoise(ctx, w, h, 8);
+    }), true);
+
+    // 10. Luxury Black Velvet / Heavy Blackout Pleated Curtain Fabric (512x512)
+    upload('curtain', makeCanvas(512, 512, (ctx, w, h) => {
+      // Deep charcoal-black velvet with clear readable satin fold crests in both Night & Day lighting
+      const base = ctx.createLinearGradient(0, 0, 0, h);
+      base.addColorStop(0, '#22242a');
+      base.addColorStop(0.5, '#191b20');
+      base.addColorStop(1, '#111216');
+      ctx.fillStyle = base;
+      ctx.fillRect(0, 0, w, h);
+
+      // Rich sculptural vertical drapery pleats with velvety sheen on crests
+      const pleatW = 32;
+      for (let x = 0; x < w; x += pleatW) {
+        const g = ctx.createLinearGradient(x, 0, x + pleatW, 0);
+        g.addColorStop(0.0, 'rgba(4, 4, 6, 0.88)');
+        g.addColorStop(0.28, 'rgba(38, 41, 48, 0.65)');
+        g.addColorStop(0.48, 'rgba(78, 84, 96, 0.72)');
+        g.addColorStop(0.68, 'rgba(34, 37, 44, 0.62)');
+        g.addColorStop(1.0, 'rgba(3, 3, 5, 0.92)');
+        ctx.fillStyle = g;
+        ctx.fillRect(x, 0, pleatW, h);
+      }
+
+      // Fine woven velvet micro-texture lines
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.035)';
+      for (let y = 0; y < h; y += 3) {
+        ctx.fillRect(0, y, w, 1);
+      }
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.18)';
+      for (let x = 0; x < w; x += 4) {
+        ctx.fillRect(x, 0, 1, h);
+      }
+
+      // Tailored header band & double-stitched bottom weighted hem
+      ctx.fillStyle = 'rgba(56, 60, 70, 0.45)';
+      ctx.fillRect(0, 0, w, 26);
+      ctx.strokeStyle = 'rgba(105, 112, 126, 0.45)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(0, 26); ctx.lineTo(w, 26);
+      ctx.moveTo(0, h - 22); ctx.lineTo(w, h - 22);
+      ctx.moveTo(0, h - 16); ctx.lineTo(w, h - 16);
+      ctx.stroke();
+
+      // Soft bottom drape weight gradient
+      const hem = ctx.createLinearGradient(0, h * 0.74, 0, h);
+      hem.addColorStop(0, 'rgba(0,0,0,0)');
+      hem.addColorStop(1, 'rgba(4,4,6,0.58)');
+      ctx.fillStyle = hem;
+      ctx.fillRect(0, 0, w, h);
+
+      addNoise(ctx, w, h, 9);
+    }), true);
+
+    // 11. Sleek Black Waterproof Bathroom Shower Curtain (512x512)
+    upload('showerCurtain', makeCanvas(512, 512, (ctx, w, h) => {
+      const base = ctx.createLinearGradient(0, 0, 0, h);
+      base.addColorStop(0, '#262930');
+      base.addColorStop(0.6, '#1c1f25');
+      base.addColorStop(1, '#121418');
+      ctx.fillStyle = base;
+      ctx.fillRect(0, 0, w, h);
+
+      // Sleek waterproof satin vertical folds & subtle waffle weave
+      const step = 32;
+      for (let x = 0; x < w; x += step) {
+        const g = ctx.createLinearGradient(x, 0, x + step, 0);
+        g.addColorStop(0, 'rgba(5, 6, 8, 0.85)');
+        g.addColorStop(0.45, 'rgba(84, 92, 102, 0.58)');
+        g.addColorStop(1, 'rgba(5, 6, 8, 0.88)');
+        ctx.fillStyle = g;
+        ctx.fillRect(x, 0, step, h);
+      }
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.045)';
+      ctx.lineWidth = 1;
+      for (let y = 0; y < h; y += 16) {
+        ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
+      }
+      ctx.fillStyle = 'rgba(92, 100, 112, 0.45)';
+      ctx.fillRect(0, 0, w, 24);
+      addNoise(ctx, w, h, 8);
+    }), true);
+
+    // 11b. Glossy Ceramic Porcelain (for realistic 3D toilet & bathtub)
+    upload('porcelainGloss', makeCanvas(256, 256, (ctx, w, h) => {
+      const g = ctx.createLinearGradient(0, 0, w, h);
+      g.addColorStop(0, '#eef5f3');
+      g.addColorStop(0.35, '#dce7e4');
+      g.addColorStop(0.68, '#e8f1ef');
+      g.addColorStop(1, '#bccbc7');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, w, h);
+      // Soft porcelain glaze sheen band
+      const sheen = ctx.createRadialGradient(w * 0.32, h * 0.28, 12, w * 0.35, h * 0.32, w * 0.65);
+      sheen.addColorStop(0, 'rgba(255, 255, 255, 0.42)');
+      sheen.addColorStop(1, 'rgba(255, 255, 255, 0)');
+      ctx.fillStyle = sheen;
+      ctx.fillRect(0, 0, w, h);
+      addNoise(ctx, w, h, 4);
+    }), true);
+
+    // 11c. Polished Mirror Chrome (faucets, shower column, flush lever, drain, curtain rings)
+    upload('chromePolished', makeCanvas(128, 128, (ctx, w, h) => {
+      const g = ctx.createLinearGradient(0, 0, w, 0);
+      g.addColorStop(0.0, '#6e7978');
+      g.addColorStop(0.22, '#dbe8e6');
+      g.addColorStop(0.42, '#99a8a6');
+      g.addColorStop(0.62, '#eef7f6');
+      g.addColorStop(0.84, '#5a6564');
+      g.addColorStop(1.0, '#8e9c9a');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, w, h);
+      addNoise(ctx, w, h, 4);
+    }), true);
+
+    // 11d. Showerhead Nozzle Face Plate (metallic disc with water jet micro-nozzles)
+    upload('showerNozzles', makeCanvas(256, 256, (ctx, w, h) => {
+      const cx = w / 2, cy = h / 2;
+      const bg = ctx.createRadialGradient(cx, cy, 10, cx, cy, w * 0.5);
+      bg.addColorStop(0, '#cfdcd9');
+      bg.addColorStop(0.82, '#8b9997');
+      bg.addColorStop(1, '#4b5655');
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, w, h);
+      // Concentric rings of dark silicone water jet nozzles
+      [26, 52, 78, 102].forEach((rad, ri) => {
+        const count = 8 + ri * 6;
+        for (let i = 0; i < count; i++) {
+          const a = (i / count) * Math.PI * 2;
+          const nx = cx + Math.cos(a) * rad;
+          const ny = cy + Math.sin(a) * rad;
+          ctx.fillStyle = '#253130';
+          ctx.beginPath(); ctx.arc(nx, ny, 4.5, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = '#6f8582';
+          ctx.beginPath(); ctx.arc(nx - 1, ny - 1, 1.5, 0, Math.PI * 2); ctx.fill();
+        }
+      });
+    }), false);
+
+    // 11e. Swirling Animated Water Texture (Toilet Bowl Vortex & Shower Water)
+    upload('waterSwirl', makeCanvas(256, 256, (ctx, w, h) => {
+      const cx = w / 2, cy = h / 2;
+      const g = ctx.createRadialGradient(cx, cy, 8, cx, cy, w * 0.52);
+      g.addColorStop(0, '#1e5b6e');
+      g.addColorStop(0.35, '#3b8da3');
+      g.addColorStop(0.75, '#6ec3d4');
+      g.addColorStop(1, '#a9e6f0');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, w, h);
+
+      // Spiral water streaks & white foam highlights for realistic flush swirl!
+      for (let arm = 0; arm < 7; arm++) {
+        const baseA = (arm / 7) * Math.PI * 2;
+        ctx.strokeStyle = arm % 2 === 0 ? 'rgba(235, 252, 255, 0.55)' : 'rgba(18, 68, 84, 0.42)';
+        ctx.lineWidth = arm % 2 === 0 ? 5 : 4;
+        ctx.beginPath();
+        for (let s = 0; s <= 40; s++) {
+          const t = s / 40;
+          const r = 10 + t * (w * 0.46);
+          const a = baseA + t * 3.8;
+          const x = cx + Math.cos(a) * r;
+          const y = cy + Math.sin(a) * r;
+          if (s === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+      }
+      // Specular water shimmer droplets
+      ctx.fillStyle = 'rgba(240, 255, 255, 0.45)';
+      for (let i = 0; i < 42; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const r = 18 + Math.random() * 98;
+        ctx.beginPath();
+        ctx.arc(cx + Math.cos(a) * r, cy + Math.sin(a) * r, 1.5 + Math.random() * 3.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }), true);
+
+    // 11f. Falling Shower Water Stream Texture
+    upload('waterStream', makeCanvas(128, 256, (ctx, w, h) => {
+      ctx.fillStyle = '#7ecde0';
+      ctx.fillRect(0, 0, w, h);
+      for (let i = 0; i < 24; i++) {
+        const x = (i / 24) * w;
+        const g = ctx.createLinearGradient(x, 0, x, h);
+        g.addColorStop(0, 'rgba(230, 252, 255, 0.9)');
+        g.addColorStop(0.5, 'rgba(145, 224, 240, 0.55)');
+        g.addColorStop(1, 'rgba(240, 255, 255, 0.95)');
+        ctx.fillStyle = g;
+        ctx.fillRect(x, 0, 3, h);
+      }
+      addNoise(ctx, w, h, 14);
     }), true);
 
     // 12. Persian Rug
@@ -739,6 +1197,371 @@
       ctx.fillText('PORTE III', 28, 86);
       addNoise(ctx, w, h, 18);
     }), false);
+
+    // 21. Exterior House Facade Plaster / Stucco (Reboco envelhecido realista)
+    upload('houseExteriorWall', makeCanvas(512, 512, (ctx, w, h) => {
+      const bg = ctx.createLinearGradient(0, 0, 0, h);
+      bg.addColorStop(0, '#4f544c');
+      bg.addColorStop(0.18, '#62675d');
+      bg.addColorStop(0.78, '#585d54');
+      bg.addColorStop(1, '#3b4038');
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, w, h);
+
+      // Subtle plaster trowel patches & weathered masonry variation
+      for (let i = 0; i < 65; i++) {
+        const px = Math.random() * w;
+        const py = Math.random() * h;
+        const r = 18 + Math.random() * 55;
+        ctx.fillStyle = i % 2 === 0 ? 'rgba(255, 252, 238, 0.035)' : 'rgba(14, 18, 14, 0.065)';
+        ctx.beginPath();
+        ctx.arc(px, py, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // Subtle vertical rain streaks beneath eaves
+      for (let x = 14; x < w; x += 28) {
+        const sg = ctx.createLinearGradient(0, 0, 0, h * 0.55);
+        sg.addColorStop(0, 'rgba(10, 14, 10, 0.24)');
+        sg.addColorStop(1, 'rgba(10, 14, 10, 0)');
+        ctx.fillStyle = sg;
+        ctx.fillRect(x + (x % 7), 0, 4 + (x % 5), h * (0.3 + (x % 4) * 0.08));
+      }
+      addNoise(ctx, w, h, 20);
+    }), true);
+
+    // 22. Exterior Stone / Concrete Foundation Plinth (Embasamento)
+    upload('houseStoneBase', makeCanvas(256, 256, (ctx, w, h) => {
+      ctx.fillStyle = '#2d312e';
+      ctx.fillRect(0, 0, w, h);
+      const rowH = 32;
+      for (let row = 0; row < h / rowH; row++) {
+        const y = row * rowH;
+        const offset = (row % 2) * 32;
+        for (let x = -32; x < w; x += 64) {
+          const shade = 44 + ((row * 17 + x * 7) % 18);
+          ctx.fillStyle = `rgb(${shade}, ${shade + 3}, ${shade + 1})`;
+          ctx.fillRect(x + offset + 2, y + 2, 60, rowH - 4);
+          ctx.strokeStyle = '#181b19';
+          ctx.lineWidth = 2;
+          ctx.strokeRect(x + offset + 2, y + 2, 60, rowH - 4);
+        }
+      }
+      addNoise(ctx, w, h, 22);
+    }), true);
+
+    // 23. Colonial Clay Roof Tiles (Telhas Coloniais)
+    upload('roofTiles', makeCanvas(512, 512, (ctx, w, h) => {
+      ctx.fillStyle = '#381e15';
+      ctx.fillRect(0, 0, w, h);
+      const colW = 32;
+      const rowH = 44;
+      for (let y = 0; y < h; y += rowH) {
+        for (let x = 0; x < w; x += colW) {
+          const g = ctx.createLinearGradient(x, 0, x + colW, 0);
+          g.addColorStop(0.0, '#1c0e09');
+          g.addColorStop(0.28, '#4e2a1d');
+          g.addColorStop(0.50, '#643827');
+          g.addColorStop(0.78, '#3f2116');
+          g.addColorStop(1.0, '#190c08');
+          ctx.fillStyle = g;
+          ctx.fillRect(x, y, colW, rowH);
+          // Overlapping course lip shadow
+          const lip = ctx.createLinearGradient(0, y + rowH - 10, 0, y + rowH);
+          lip.addColorStop(0, 'rgba(0,0,0,0)');
+          lip.addColorStop(1, 'rgba(6, 3, 2, 0.82)');
+          ctx.fillStyle = lip;
+          ctx.fillRect(x, y + rowH - 10, colW, 10);
+          // Subtle warm highlight at top curve of each tile
+          ctx.fillStyle = 'rgba(175, 110, 78, 0.14)';
+          ctx.fillRect(x + 8, y + 2, 14, 3);
+        }
+      }
+      // Occasional dark weathering / moss spots
+      for (let i = 0; i < 36; i++) {
+        ctx.fillStyle = 'rgba(18, 28, 16, 0.22)';
+        ctx.beginPath();
+        ctx.arc(Math.random() * w, Math.random() * h, 8 + Math.random() * 20, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      addNoise(ctx, w, h, 18);
+    }), true);
+
+    // 24. Realistic Exterior Window Glass showing the CLOSED BLACK PLEATED CURTAIN inside!
+    upload('windowClosedCurtain', makeCanvas(512, 512, (ctx, w, h) => {
+      // Dark interior room backing behind window glass
+      ctx.fillStyle = '#07090b';
+      ctx.fillRect(0, 0, w, h);
+
+      // Subtle warm interior room light softly leaking along the outer perimeter slits around the closed curtain
+      const edgeGlowL = ctx.createLinearGradient(0, 0, 42, 0);
+      edgeGlowL.addColorStop(0, 'rgba(205, 220, 175, 0.42)');
+      edgeGlowL.addColorStop(0.35, 'rgba(145, 165, 130, 0.14)');
+      edgeGlowL.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = edgeGlowL;
+      ctx.fillRect(0, 0, 42, h);
+
+      const edgeGlowR = ctx.createLinearGradient(w, 0, w - 42, 0);
+      edgeGlowR.addColorStop(0, 'rgba(205, 220, 175, 0.42)');
+      edgeGlowR.addColorStop(0.35, 'rgba(145, 165, 130, 0.14)');
+      edgeGlowR.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = edgeGlowR;
+      ctx.fillRect(w - 42, 0, 42, h);
+
+      const edgeGlowT = ctx.createLinearGradient(0, 0, 0, 36);
+      edgeGlowT.addColorStop(0, 'rgba(195, 215, 170, 0.34)');
+      edgeGlowT.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = edgeGlowT;
+      ctx.fillRect(0, 0, w, 36);
+
+      // Closed Black Pleated Curtain drawn cleanly across the inside of the window!
+      const cX = 16, cY = 14, cW = w - 32, cH = h - 22;
+      const pleatCount = 10;
+      const pw = cW / pleatCount;
+      for (let i = 0; i < pleatCount; i++) {
+        const px = cX + i * pw;
+        const pg = ctx.createLinearGradient(px, 0, px + pw, 0);
+        pg.addColorStop(0.0, '#07080a');
+        pg.addColorStop(0.26, '#1a1d23');
+        pg.addColorStop(0.48, '#323741');
+        pg.addColorStop(0.72, '#181b21');
+        pg.addColorStop(1.0, '#050608');
+        ctx.fillStyle = pg;
+        ctx.fillRect(px, cY, pw + 1, cH);
+      }
+
+      // Subtle central vertical curtain parting shadow + tiny sliver of warm indoor light
+      ctx.fillStyle = '#030405';
+      ctx.fillRect(w * 0.5 - 4, cY, 8, cH);
+      ctx.fillStyle = 'rgba(215, 225, 185, 0.22)';
+      ctx.fillRect(w * 0.5 - 1, cY + 12, 2, cH - 24);
+
+      // Subtle horizontal fabric weave grain across the closed black curtain
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.028)';
+      for (let y = cY; y < cY + cH; y += 4) {
+        ctx.fillRect(cX, y, cW, 1);
+      }
+
+      // Dark recessed glass tint + realistic diagonal night-sky specular reflections
+      const glassGrad = ctx.createLinearGradient(0, 0, w, h);
+      glassGrad.addColorStop(0.0, 'rgba(95, 155, 138, 0.14)');
+      glassGrad.addColorStop(0.28, 'rgba(130, 195, 175, 0.04)');
+      glassGrad.addColorStop(0.42, 'rgba(175, 235, 215, 0.15)');
+      glassGrad.addColorStop(0.49, 'rgba(120, 180, 165, 0.03)');
+      glassGrad.addColorStop(0.76, 'rgba(160, 220, 200, 0.11)');
+      glassGrad.addColorStop(1.0, 'rgba(12, 22, 18, 0.24)');
+      ctx.fillStyle = glassGrad;
+      ctx.fillRect(0, 0, w, h);
+
+      // Crisp diagonal glass reflection streaks
+      ctx.save();
+      ctx.strokeStyle = 'rgba(190, 240, 224, 0.16)';
+      ctx.lineWidth = 22;
+      ctx.beginPath();
+      ctx.moveTo(40, h * 0.65); ctx.lineTo(w * 0.65, 30);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(190, 240, 224, 0.09)';
+      ctx.lineWidth = 10;
+      ctx.beginPath();
+      ctx.moveTo(110, h * 0.85); ctx.lineTo(w * 0.88, 95);
+      ctx.stroke();
+      ctx.restore();
+
+      // Deep inner shadow around the window sash perimeter (gives genuine depth behind the 3D frame!)
+      const frameShadow = ctx.createLinearGradient(0, 0, 0, 28);
+      frameShadow.addColorStop(0, 'rgba(0,0,0,0.78)');
+      frameShadow.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = frameShadow;
+      ctx.fillRect(0, 0, w, 28);
+
+      ctx.strokeStyle = 'rgba(5, 8, 7, 0.85)';
+      ctx.lineWidth = 14;
+      ctx.strokeRect(7, 7, w - 14, h - 14);
+
+      addNoise(ctx, w, h, 8);
+    }), false);
+
+    // 25. Expressive Stylized-Realistic Character Face Texture (for Bathroom Mirror Reflection!)
+    upload('avatarFace', makeCanvas(256, 256, (ctx, w, h) => {
+      // Warm natural skin gradient with soft facial sculpting
+      const skin = ctx.createRadialGradient(w * 0.5, h * 0.46, 18, w * 0.5, h * 0.52, w * 0.55);
+      skin.addColorStop(0, '#e8c4a6');
+      skin.addColorStop(0.65, '#d5ab8a');
+      skin.addColorStop(1, '#a97d5e');
+      ctx.fillStyle = skin;
+      ctx.fillRect(0, 0, w, h);
+
+      // Soft under-chin & jawline contour + forehead hairline shadow
+      const topSh = ctx.createLinearGradient(0, 0, 0, 68);
+      topSh.addColorStop(0, 'rgba(32, 20, 14, 0.72)');
+      topSh.addColorStop(1, 'rgba(32, 20, 14, 0)');
+      ctx.fillStyle = topSh;
+      ctx.fillRect(0, 0, w, 68);
+
+      // Subtle warm cheeks & nose bridge highlight
+      ctx.fillStyle = 'rgba(205, 115, 95, 0.14)';
+      ctx.beginPath(); ctx.ellipse(72, 152, 26, 16, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(184, 152, 26, 16, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = 'rgba(255, 232, 210, 0.22)';
+      ctx.beginPath(); ctx.ellipse(128, 134, 8, 28, 0, 0, Math.PI * 2); ctx.fill();
+
+      // Natural dark sculpted eyebrows
+      ctx.strokeStyle = '#241812';
+      ctx.lineWidth = 7;
+      ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(64, 96); ctx.quadraticCurveTo(88, 86, 112, 95); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(144, 95); ctx.quadraticCurveTo(168, 86, 192, 96); ctx.stroke();
+
+      // Detailed expressive eyes (sclera, dark iris, pupil, bright specular catchlight, upper lash line)
+      const drawEye = (cx) => {
+        // Soft eye socket shading
+        ctx.fillStyle = 'rgba(95, 62, 46, 0.22)';
+        ctx.beginPath(); ctx.ellipse(cx, 116, 22, 13, 0, 0, Math.PI * 2); ctx.fill();
+        // Sclera
+        ctx.fillStyle = '#f2f0ec';
+        ctx.beginPath(); ctx.ellipse(cx, 115, 17, 9, 0, 0, Math.PI * 2); ctx.fill();
+        // Iris
+        const ig = ctx.createRadialGradient(cx, 115, 2, cx, 115, 8.5);
+        ig.addColorStop(0, '#1c120d');
+        ig.addColorStop(0.55, '#4b3424');
+        ig.addColorStop(1, '#22150e');
+        ctx.fillStyle = ig;
+        ctx.beginPath(); ctx.arc(cx, 115, 8.2, 0, Math.PI * 2); ctx.fill();
+        // Pupil & crisp catchlight glint
+        ctx.fillStyle = '#090706';
+        ctx.beginPath(); ctx.arc(cx, 115, 4.0, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
+        ctx.beginPath(); ctx.arc(cx - 2.6, 112.4, 2.2, 0, Math.PI * 2); ctx.fill();
+        // Upper eyelid crease
+        ctx.strokeStyle = '#1d120c';
+        ctx.lineWidth = 3.5;
+        ctx.beginPath(); ctx.moveTo(cx - 18, 115); ctx.quadraticCurveTo(cx, 102, cx + 18, 115); ctx.stroke();
+      };
+      drawEye(88);
+      drawEye(168);
+
+      // Subtle nose shadow & nostrils
+      ctx.fillStyle = 'rgba(115, 76, 54, 0.36)';
+      ctx.beginPath(); ctx.ellipse(128, 158, 14, 5, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = 'rgba(65, 38, 25, 0.45)';
+      ctx.beginPath(); ctx.ellipse(121, 157, 3.5, 2, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(135, 157, 3.5, 2, 0, 0, Math.PI * 2); ctx.fill();
+
+      // Natural calm lips
+      ctx.fillStyle = 'rgba(166, 94, 82, 0.65)';
+      ctx.beginPath();
+      ctx.moveTo(104, 188);
+      ctx.quadraticCurveTo(128, 181, 152, 188);
+      ctx.quadraticCurveTo(128, 200, 104, 188);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(92, 46, 40, 0.65)';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(103, 188); ctx.quadraticCurveTo(128, 191, 153, 188);
+      ctx.stroke();
+
+      addNoise(ctx, w, h, 5);
+    }), false);
+
+    // 26. Quilted Luxury Duvet / Comforter Texture (Edredom Matelassê 3D)
+    upload('bedDuvet', makeCanvas(512, 512, (ctx, w, h) => {
+      const g = ctx.createLinearGradient(0, 0, w, h);
+      g.addColorStop(0, '#2c3a44');
+      g.addColorStop(0.5, '#222f38');
+      g.addColorStop(1, '#18222a');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, w, h);
+
+      // Diamond quilted stitching pattern with puffy shaded centers
+      const step = 64;
+      for (let y = -step; y < h + step; y += step) {
+        for (let x = -step; x < w + step; x += step) {
+          const cx = x + step * 0.5;
+          const cy = y + step * 0.5;
+          const puff = ctx.createRadialGradient(cx - 5, cy - 5, 4, cx, cy, step * 0.55);
+          puff.addColorStop(0, 'rgba(140, 175, 195, 0.14)');
+          puff.addColorStop(0.7, 'rgba(0, 0, 0, 0)');
+          puff.addColorStop(1, 'rgba(5, 10, 14, 0.35)');
+          ctx.fillStyle = puff;
+          ctx.fillRect(x, y, step, step);
+        }
+      }
+      ctx.strokeStyle = 'rgba(10, 16, 22, 0.52)';
+      ctx.lineWidth = 2;
+      for (let i = -h; i < w + h; i += step) {
+        ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i + h, h); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i - h, h); ctx.stroke();
+      }
+      addNoise(ctx, w, h, 10);
+    }), true);
+
+    // 27. Crisp Soft Cotton Bedsheet & Pillow Weave
+    upload('bedSheet', makeCanvas(256, 256, (ctx, w, h) => {
+      const g = ctx.createLinearGradient(0, 0, w, h);
+      g.addColorStop(0, '#d6d4cc');
+      g.addColorStop(0.5, '#c4c2b8');
+      g.addColorStop(1, '#adaaa0');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = 'rgba(255,255,255,0.06)';
+      for (let y = 0; y < h; y += 4) ctx.fillRect(0, y, w, 1);
+      for (let x = 0; x < w; x += 4) ctx.fillRect(x, 0, 1, h);
+      addNoise(ctx, w, h, 8);
+    }), true);
+
+    // 28. Vintage Bedroom Radio Front Panel (Speaker Grille + Glowing Tuning Dial)
+    upload('radioFront', makeCanvas(256, 128, (ctx, w, h) => {
+      ctx.fillStyle = '#2d1c12';
+      ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = '#8b6d3c';
+      ctx.lineWidth = 5;
+      ctx.strokeRect(4, 4, w - 8, h - 8);
+      // Left metallic woven speaker grille
+      ctx.fillStyle = '#181411';
+      ctx.fillRect(16, 18, 118, 92);
+      ctx.fillStyle = '#6f624c';
+      for (let y = 24; y < 104; y += 7) {
+        for (let x = 22; x < 128; x += 7) {
+          ctx.fillRect(x, y, 3, 3);
+        }
+      }
+      // Right glowing green AM/FM tuning dial window
+      ctx.fillStyle = '#10281c';
+      ctx.fillRect(146, 20, 94, 44);
+      ctx.strokeStyle = '#7ea68e';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(146, 20, 94, 44);
+      // Frequency scale markings + red needle
+      ctx.fillStyle = '#7bf5b8';
+      for (let x = 154; x < 234; x += 8) {
+        ctx.fillRect(x, 34, 2, (x % 16 === 0) ? 14 : 8);
+      }
+      ctx.fillStyle = '#e8483c';
+      ctx.fillRect(194, 22, 3, 40);
+      // Lower rotary knobs circles
+      [168, 218].forEach((kx) => {
+        ctx.fillStyle = '#8f7748';
+        ctx.beginPath(); ctx.arc(kx, 90, 14, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#241a12';
+        ctx.beginPath(); ctx.arc(kx, 90, 9, 0, Math.PI * 2); ctx.fill();
+      });
+    }), false);
+
+    // 29. Woven Clothing Fabric Texture (tintable for hanging coats, shirts & jackets!)
+    upload('clothesFabric', makeCanvas(256, 256, (ctx, w, h) => {
+      const g = ctx.createLinearGradient(0, 0, w, 0);
+      g.addColorStop(0.0, '#b5b8bc');
+      g.addColorStop(0.25, '#d8dce0');
+      g.addColorStop(0.50, '#c6cacf');
+      g.addColorStop(0.75, '#e2e6ea');
+      g.addColorStop(1.0, '#aeb2b6');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, w, h);
+      // Fine diagonal twill fabric weave & subtle vertical drape folds
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.06)';
+      for (let y = 0; y < h; y += 3) ctx.fillRect(0, y, w, 1);
+      for (let x = 0; x < w; x += 3) ctx.fillRect(x, 0, 1, h);
+      addNoise(ctx, w, h, 8);
+    }), true);
 
     return map;
   }

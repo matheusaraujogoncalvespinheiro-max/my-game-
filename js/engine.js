@@ -153,48 +153,292 @@
   }
 
   function makePleatedCurtainMesh(gl, width, height, depth, folds) {
-    const segs = folds * 4;
+    const f = Math.max(4, folds || 6);
+    const segs = f * 6;
+    const rows = 8;
     const positions = [];
     const normals = [];
     const uvs = [];
     const indices = [];
 
-    // Two-sided wavy sheet with thickness illusion
-    for (let i = 0; i <= segs; i++) {
-      const t = i / segs;
-      const x = (t - 0.5) * width;
-      const z = Math.sin(t * folds * Math.PI * 2) * (depth * 0.5);
-      const dzdx = Math.cos(t * folds * Math.PI * 2) * folds * Math.PI * 2 * (depth * 0.5) / width;
-      const len = Math.hypot(dzdx, 1);
-      const nx = -dzdx / len;
-      const nz = 1 / len;
-
-      // bottom vertex
-      positions.push(x, -height / 2, z);
-      normals.push(nx, 0, nz);
-      uvs.push(t, 1);
-
-      // top vertex
-      positions.push(x, height / 2, z);
-      normals.push(nx, 0, nz);
-      uvs.push(t, 0);
+    // Symmetrical natural drapery pleats (zero directional sag into walls, crisp vertical folds)
+    function sampleCloth(u, v) {
+      const x = (u - 0.5) * width;
+      const y = (0.5 - v) * height;
+      const amp = (depth * 0.46) * (0.78 + 0.24 * Math.sin(v * Math.PI * 0.8) + 0.08 * v);
+      const w1 = Math.sin(u * f * Math.PI * 2);
+      const w2 = 0.14 * Math.sin(u * f * Math.PI * 4 + 0.4) * v;
+      const z = (w1 + w2) * amp;
+      return [x, y, z];
     }
 
-    for (let i = 0; i < segs; i++) {
-      const a = i * 2;
-      const b = a + 1;
-      const c = a + 2;
-      const d = a + 3;
-      indices.push(a, c, d, a, d, b);
-      // back face too so visible from both sides
-      indices.push(a, d, c, a, b, d);
-    }
+    // Build front (+1) and back (-1) faces cleanly separated (8mm thickness) to prevent Z-fighting
+    [1, -1].forEach((side) => {
+      const base = positions.length / 3;
+      const epsU = 1 / (segs * 2);
+      const epsV = 1 / (rows * 2);
+      for (let r = 0; r <= rows; r++) {
+        const v = r / rows;
+        for (let i = 0; i <= segs; i++) {
+          const u = i / segs;
+          const p = sampleCloth(u, v);
+          const pu = sampleCloth(Math.min(1, u + epsU), v);
+          const pu0 = sampleCloth(Math.max(0, u - epsU), v);
+          const pv = sampleCloth(u, Math.min(1, v + epsV));
+          const pv0 = sampleCloth(u, Math.max(0, v - epsV));
+
+          const tx = pu[0] - pu0[0], ty = pu[1] - pu0[1], tz = pu[2] - pu0[2];
+          const bx = pv[0] - pv0[0], by = pv[1] - pv0[1], bz = pv[2] - pv0[2];
+          let nx = by * tz - bz * ty;
+          let ny = bz * tx - bx * tz;
+          let nz = bx * ty - by * tx;
+          const nl = Math.hypot(nx, ny, nz) || 1;
+          nx = (nx / nl) * side;
+          ny = (ny / nl) * side;
+          nz = (nz / nl) * side;
+
+          positions.push(p[0], p[1], p[2] + side * 0.004);
+          normals.push(nx, ny, nz);
+          uvs.push(u, v);
+        }
+      }
+      const stride = segs + 1;
+      for (let r = 0; r < rows; r++) {
+        for (let i = 0; i < segs; i++) {
+          const a = base + r * stride + i;
+          const b = a + 1;
+          const c = a + stride;
+          const d = c + 1;
+          if (side > 0) {
+            indices.push(a, c, d, a, d, b);
+          } else {
+            indices.push(a, d, c, a, b, d);
+          }
+        }
+      }
+    });
 
     return uploadMesh(
       gl, positions, normals, uvs, indices,
       [-width / 2, -height / 2, -depth],
       [width / 2, height / 2, depth]
     );
+  }
+
+  function makeCylinderMesh(gl, rTop, rBot, height, segs = 18, caps = true) {
+    const positions = [];
+    const normals = [];
+    const uvs = [];
+    const indices = [];
+    const hh = height * 0.5;
+    const slope = (rBot - rTop) / Math.max(0.0001, height);
+
+    // Side wall
+    for (let i = 0; i <= segs; i++) {
+      const u = i / segs;
+      const a = u * Math.PI * 2;
+      const ca = Math.cos(a), sa = Math.sin(a);
+      const nl = Math.hypot(1, slope);
+      const nx = ca / nl, ny = slope / nl, nz = sa / nl;
+
+      positions.push(ca * rBot, -hh, sa * rBot);
+      normals.push(nx, ny, nz);
+      uvs.push(u, 1);
+
+      positions.push(ca * rTop, hh, sa * rTop);
+      normals.push(nx, ny, nz);
+      uvs.push(u, 0);
+    }
+    for (let i = 0; i < segs; i++) {
+      const a = i * 2;
+      indices.push(a, a + 1, a + 3, a, a + 3, a + 2);
+    }
+
+    if (caps) {
+      // Top cap (+Y)
+      if (rTop > 0.0001) {
+        const cIdx = positions.length / 3;
+        positions.push(0, hh, 0);
+        normals.push(0, 1, 0);
+        uvs.push(0.5, 0.5);
+        for (let i = 0; i <= segs; i++) {
+          const a = (i / segs) * Math.PI * 2;
+          positions.push(Math.cos(a) * rTop, hh, Math.sin(a) * rTop);
+          normals.push(0, 1, 0);
+          uvs.push(0.5 + 0.5 * Math.cos(a), 0.5 + 0.5 * Math.sin(a));
+        }
+        for (let i = 0; i < segs; i++) {
+          indices.push(cIdx, cIdx + 1 + i + 1, cIdx + 1 + i);
+        }
+      }
+      // Bottom cap (-Y)
+      if (rBot > 0.0001) {
+        const cIdx = positions.length / 3;
+        positions.push(0, -hh, 0);
+        normals.push(0, -1, 0);
+        uvs.push(0.5, 0.5);
+        for (let i = 0; i <= segs; i++) {
+          const a = (i / segs) * Math.PI * 2;
+          positions.push(Math.cos(a) * rBot, -hh, Math.sin(a) * rBot);
+          normals.push(0, -1, 0);
+          uvs.push(0.5 + 0.5 * Math.cos(a), 0.5 + 0.5 * Math.sin(a));
+        }
+        for (let i = 0; i < segs; i++) {
+          indices.push(cIdx, cIdx + 1 + i, cIdx + 1 + i + 1);
+        }
+      }
+    }
+
+    const mr = Math.max(rTop, rBot);
+    return uploadMesh(gl, positions, normals, uvs, indices, [-mr, -hh, -mr], [mr, hh, mr]);
+  }
+
+  // Smooth revolution / superellipse mesh (supports ovals, round bowls, hollow interiors & luxury tubs!)
+  function makeLatheMesh(gl, points, segs = 24, opts = {}) {
+    const scaleX = opts.scaleX || 1;
+    const scaleZ = opts.scaleZ || 1;
+    const superExp = opts.superExp || 1.0; // 1.0 = ellipse/circle, ~0.35 = rounded rectangle
+    const invert = !!opts.invert;
+    const slopeBackX = opts.slopeBackX || 0; // optional backrest lean along -X as y rises
+
+    const positions = [];
+    const normals = [];
+    const uvs = [];
+    const indices = [];
+
+    const rows = points.length;
+    const minB = [Infinity, Infinity, Infinity];
+    const maxB = [-Infinity, -Infinity, -Infinity];
+
+    function shapeDir(a) {
+      const ca = Math.cos(a), sa = Math.sin(a);
+      if (superExp === 1.0) return [ca * scaleX, sa * scaleZ];
+      const sx = Math.sign(ca) * Math.pow(Math.abs(ca), superExp) * scaleX;
+      const sz = Math.sign(sa) * Math.pow(Math.abs(sa), superExp) * scaleZ;
+      return [sx, sz];
+    }
+
+    const grid = [];
+    for (let r = 0; r < rows; r++) {
+      const [rad, y] = points[r];
+      const rowPts = [];
+      for (let i = 0; i <= segs; i++) {
+        const a = (i / segs) * Math.PI * 2;
+        const [dx, dz] = shapeDir(a);
+        let x = dx * rad;
+        const z = dz * rad;
+        if (slopeBackX && x < 0) {
+          x += slopeBackX * y * (Math.abs(dx) / Math.max(0.001, scaleX));
+        }
+        rowPts.push([x, y, z]);
+        if (x < minB[0]) minB[0] = x;
+        if (y < minB[1]) minB[1] = y;
+        if (z < minB[2]) minB[2] = z;
+        if (x > maxB[0]) maxB[0] = x;
+        if (y > maxB[1]) maxB[1] = y;
+        if (z > maxB[2]) maxB[2] = z;
+      }
+      grid.push(rowPts);
+    }
+
+    for (let r = 0; r < rows; r++) {
+      const v = r / Math.max(1, rows - 1);
+      const rPrev = Math.max(0, r - 1);
+      const rNext = Math.min(rows - 1, r + 1);
+      for (let i = 0; i <= segs; i++) {
+        const u = i / segs;
+        const p = grid[r][i];
+        const iPrev = (i - 1 + segs) % segs;
+        const iNext = (i + 1) % segs;
+        const pU1 = grid[r][iNext], pU0 = grid[r][iPrev];
+        const pV1 = grid[rNext][i], pV0 = grid[rPrev][i];
+
+        const tux = pU1[0] - pU0[0], tuy = pU1[1] - pU0[1], tuz = pU1[2] - pU0[2];
+        const tvx = pV1[0] - pV0[0], tvy = pV1[1] - pV0[1], tvz = pV1[2] - pV0[2];
+        // Outward normal: tv x tu (when points go bottom->top and angle goes 0..2pi)
+        let nx = tvy * tuz - tvz * tuy;
+        let ny = tvz * tux - tvx * tuz;
+        let nz = tvx * tuy - tvy * tux;
+        let nl = Math.hypot(nx, ny, nz);
+        if (nl < 1e-5) {
+          nx = 0; ny = (r === 0 ? -1 : 1); nz = 0;
+        } else {
+          nx /= nl; ny /= nl; nz /= nl;
+        }
+        if (invert) { nx = -nx; ny = -ny; nz = -nz; }
+
+        positions.push(p[0], p[1], p[2]);
+        normals.push(nx, ny, nz);
+        uvs.push(u, v);
+      }
+    }
+
+    const stride = segs + 1;
+    for (let r = 0; r < rows - 1; r++) {
+      for (let i = 0; i < segs; i++) {
+        const a = r * stride + i;
+        const b = a + 1;
+        const c = a + stride;
+        const d = c + 1;
+        if (!invert) {
+          indices.push(a, c, d, a, d, b);
+        } else {
+          indices.push(a, d, c, a, b, d);
+        }
+      }
+    }
+
+    return uploadMesh(gl, positions, normals, uvs, indices, minB, maxB);
+  }
+
+  function makeTorusMesh(gl, majorR, minorR, segsU = 26, segsV = 12, scaleX = 1, scaleZ = 1) {
+    const positions = [];
+    const normals = [];
+    const uvs = [];
+    const indices = [];
+    const minB = [Infinity, Infinity, Infinity];
+    const maxB = [-Infinity, -Infinity, -Infinity];
+
+    for (let iu = 0; iu <= segsU; iu++) {
+      const u = iu / segsU;
+      const phi = u * Math.PI * 2;
+      const cp = Math.cos(phi), sp = Math.sin(phi);
+      for (let iv = 0; iv <= segsV; iv++) {
+        const v = iv / segsV;
+        const theta = v * Math.PI * 2;
+        const ct = Math.cos(theta), st = Math.sin(theta);
+        const r = majorR + minorR * ct;
+        const x = r * cp * scaleX;
+        const y = minorR * st;
+        const z = r * sp * scaleZ;
+        let nx = (ct * cp) / scaleX;
+        let ny = st;
+        let nz = (ct * sp) / scaleZ;
+        const nl = Math.hypot(nx, ny, nz) || 1;
+        positions.push(x, y, z);
+        normals.push(nx / nl, ny / nl, nz / nl);
+        uvs.push(u, v);
+        if (x < minB[0]) minB[0] = x;
+        if (y < minB[1]) minB[1] = y;
+        if (z < minB[2]) minB[2] = z;
+        if (x > maxB[0]) maxB[0] = x;
+        if (y > maxB[1]) maxB[1] = y;
+        if (z > maxB[2]) maxB[2] = z;
+      }
+    }
+
+    const stride = segsV + 1;
+    for (let iu = 0; iu < segsU; iu++) {
+      for (let iv = 0; iv < segsV; iv++) {
+        const a = iu * stride + iv;
+        const b = a + 1;
+        const c = a + stride;
+        const d = c + 1;
+        indices.push(a, b, d, a, d, c);
+      }
+    }
+
+    return uploadMesh(gl, positions, normals, uvs, indices, minB, maxB);
   }
 
   function uploadMesh(gl, positions, normals, uvs, indices, minB, maxB) {
@@ -276,6 +520,8 @@
       this.lights = [];
       this.colliders = []; // { minX, maxX, minZ, maxZ, minY, maxY, active: fn|bool }
       this.interactiveNodes = [];
+      this.mirrors = [];
+      this.mirrorAvatar = null;
       this.worldMeta = { fogNight: 0.068, fogDay: 0.042, ambientBoost: 0 };
 
       // Camera state
@@ -351,6 +597,18 @@
       return makePleatedCurtainMesh(this.gl, w, h, d, folds);
     }
 
+    cylinder(rTop, rBot, h, segs = 18, caps = true) {
+      return makeCylinderMesh(this.gl, rTop, rBot, h, segs, caps);
+    }
+
+    lathe(points, segs = 24, opts = {}) {
+      return makeLatheMesh(this.gl, points, segs, opts);
+    }
+
+    torus(majorR, minorR, segsU = 26, segsV = 12, scaleX = 1, scaleZ = 1) {
+      return makeTorusMesh(this.gl, majorR, minorR, segsU, segsV, scaleX, scaleZ);
+    }
+
     customMesh(positions, normals, uvs, indices, minB, maxB) {
       return uploadMesh(this.gl, positions, normals, uvs, indices, minB, maxB);
     }
@@ -361,6 +619,8 @@
         lights: [],
         colliders: [],
         interactiveNodes: [],
+        mirrors: [],
+        mirrorAvatar: null,
         meta: {
           fogNight: meta.fogNight !== undefined ? meta.fogNight : 0.068,
           fogDay: meta.fogDay !== undefined ? meta.fogDay : 0.042,
@@ -374,8 +634,74 @@
       this.lights = world.lights;
       this.colliders = world.colliders;
       this.interactiveNodes = world.interactiveNodes;
+      this.mirrors = world.mirrors;
+      this.mirrorAvatar = world.mirrorAvatar;
       this.worldMeta = world.meta;
       this.hoveredTarget = null;
+    }
+
+    // Create a real-time WebGL FBO planar reflection mirror on a +X facing wall (e.g., bathroom mirror!)
+    addPlanarMirror(cfg) {
+      // cfg: { texKey, x, y, z, width, height, size, interactable }
+      const gl = this.gl;
+      const size = cfg.size || 512;
+      const texKey = cfg.texKey || 'mirrorLive';
+
+      const tex = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, size, size, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      this.textures[texKey] = tex;
+
+      let fbo = null;
+      if (gl.createFramebuffer && gl.createRenderbuffer) {
+        fbo = gl.createFramebuffer();
+        gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+
+        const rb = gl.createRenderbuffer();
+        gl.bindRenderbuffer(gl.RENDERBUFFER, rb);
+        gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT16, size, size);
+        gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, rb);
+
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        gl.bindRenderbuffer(gl.RENDERBUFFER, null);
+      }
+
+      // Dedicated +X facing quad whose UVs match off-axis FBO reflection coordinates exactly
+      const hw = cfg.width * 0.5;
+      const hh = cfg.height * 0.5;
+      const quadMesh = this.customMesh(
+        [0, -hh, hw,   0, -hh, -hw,   0, hh, -hw,   0, hh, hw],
+        [1, 0, 0,      1, 0, 0,       1, 0, 0,      1, 0, 0],
+        [1, 0,         0, 0,          0, 1,         1, 1],
+        [0, 1, 2, 0, 2, 3],
+        [-0.02, -hh, -hw], [0.02, hh, hw]
+      );
+
+      const node = this.addNode({
+        pos: [cfg.x, cfg.y, cfg.z],
+        mesh: quadMesh,
+        tex: texKey,
+        color: [0.88, 0.96, 0.94],
+        emissive: 0.78,
+        interactable: cfg.interactable || null
+      });
+
+      const mirror = {
+        node, fbo, size,
+        x: cfg.x, y: cfg.y, z: cfg.z,
+        hw, hh
+      };
+      this.mirrors.push(mirror);
+      return mirror;
+    }
+
+    setMirrorAvatar(node) {
+      this.mirrorAvatar = node;
     }
 
     addNode(opts, parent) {
@@ -472,34 +798,12 @@
       }
 
       const bg = this.isNight ? [0.01, 0.03, 0.02] : [0.04, 0.05, 0.04];
-      gl.clearColor(bg[0], bg[1], bg[2], 1.0);
-      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      const eye = this.getEyePos();
 
       gl.useProgram(this.program);
+      gl.uniform1i(this.locs.uTex, 0);
 
-      const aspect = this.canvas.width / Math.max(1, this.canvas.height);
-      const proj = M4.perspective(66 * Math.PI / 180, aspect, 0.08, 95.0);
-      const eye = this.getEyePos();
-      const view = M4.viewFPS(eye, this.player.yaw, this.player.pitch);
-
-      gl.uniformMatrix4fv(this.locs.uProj, false, proj);
-      gl.uniformMatrix4fv(this.locs.uView, false, view);
-      gl.uniform3fv(this.locs.uCamPos, eye);
-
-      const boost = this.worldMeta.ambientBoost || 0;
-      if (this.isNight) {
-        gl.uniform3f(this.locs.uAmbient, 0.14 + boost * 0.5, 0.21 + boost, 0.17 + boost * 0.7);
-        gl.uniform3f(this.locs.uFogColor, 0.01, 0.035, 0.025);
-        gl.uniform1f(this.locs.uFogDensity, this.worldMeta.fogNight);
-        gl.uniform1f(this.locs.uNightFactor, 1.0);
-      } else {
-        gl.uniform3f(this.locs.uAmbient, 0.34 + boost * 0.5, 0.33 + boost * 0.5, 0.29 + boost * 0.5);
-        gl.uniform3f(this.locs.uFogColor, 0.05, 0.06, 0.05);
-        gl.uniform1f(this.locs.uFogDensity, this.worldMeta.fogDay);
-        gl.uniform1f(this.locs.uNightFactor, 0.15);
-      }
-
-      // Active Lights: slot 0 = player flashlight, slots 1..11 = nearest active room lights
+      // Setup shared lights once for both mirror reflection passes and main pass
       const activeLights = [];
       if (this.player.flashlight) {
         const fwd = this.getForwardDir();
@@ -538,7 +842,85 @@
         }
       }
 
-      gl.uniform1i(this.locs.uTex, 0);
+      const boost = this.worldMeta.ambientBoost || 0;
+      const setLightingUniforms = (nightOverride) => {
+        if (this.isNight) {
+          gl.uniform3f(this.locs.uAmbient, 0.14 + boost * 0.5, 0.21 + boost, 0.17 + boost * 0.7);
+          gl.uniform3f(this.locs.uFogColor, 0.01, 0.035, 0.025);
+          gl.uniform1f(this.locs.uFogDensity, this.worldMeta.fogNight);
+          gl.uniform1f(this.locs.uNightFactor, nightOverride !== undefined ? nightOverride : 1.0);
+        } else {
+          gl.uniform3f(this.locs.uAmbient, 0.34 + boost * 0.5, 0.33 + boost * 0.5, 0.29 + boost * 0.5);
+          gl.uniform3f(this.locs.uFogColor, 0.05, 0.06, 0.05);
+          gl.uniform1f(this.locs.uFogDensity, this.worldMeta.fogDay);
+          gl.uniform1f(this.locs.uNightFactor, nightOverride !== undefined ? nightOverride : 0.15);
+        }
+      };
+
+      // --- Pass 1: Real-Time Planar Reflection Mirrors (when player is in front of mirror & nearby) ---
+      if (this.mirrors && this.mirrors.length && gl.bindFramebuffer) {
+        for (let mi = 0; mi < this.mirrors.length; mi++) {
+          const m = this.mirrors[mi];
+          if (!m.fbo) continue;
+          const distX = eye[0] - m.x;
+          const d2 = distX * distX + (eye[1] - m.y) * (eye[1] - m.y) + (eye[2] - m.z) * (eye[2] - m.z);
+          if (distX <= 0.08 || d2 > 36.0) continue;
+
+          // Position hidden player reflection avatar at player coords ONLY during mirror pass
+          if (this.mirrorAvatar) {
+            this.mirrorAvatar.pos[0] = this.player.x;
+            this.mirrorAvatar.pos[1] = this.player.y;
+            this.mirrorAvatar.pos[2] = this.player.z;
+            this.mirrorAvatar.rot[1] = this.player.yaw;
+            this.mirrorAvatar.visible = true;
+            this.mirrorAvatar.updateMatrices(this.root.worldMatrix);
+          }
+
+          m.node.visible = false;
+          gl.bindFramebuffer(gl.FRAMEBUFFER, m.fbo);
+          gl.viewport(0, 0, m.size, m.size);
+          gl.clearColor(bg[0], bg[1], bg[2], 1.0);
+          gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+
+          const eyeRef = [2 * m.x - eye[0], eye[1], eye[2]];
+          const near = Math.max(0.08, distX);
+          const mProj = M4.frustum(
+            (m.z - m.hw) - eye[2],
+            (m.z + m.hw) - eye[2],
+            (m.y - m.hh) - eye[1],
+            (m.y + m.hh) - eye[1],
+            near,
+            24.0
+          );
+          const mView = M4.viewFPS(eyeRef, -Math.PI * 0.5, 0);
+
+          gl.uniformMatrix4fv(this.locs.uProj, false, mProj);
+          gl.uniformMatrix4fv(this.locs.uView, false, mView);
+          gl.uniform3fv(this.locs.uCamPos, eyeRef);
+          setLightingUniforms(0.0); // main pass applies final night grading once!
+
+          this.drawNodeRecursive(this.root);
+
+          gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+          m.node.visible = true;
+          if (this.mirrorAvatar) this.mirrorAvatar.visible = false;
+        }
+      }
+
+      // --- Pass 2: Main Camera Render ---
+      gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+      gl.clearColor(bg[0], bg[1], bg[2], 1.0);
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+
+      const aspect = this.canvas.width / Math.max(1, this.canvas.height);
+      const proj = M4.perspective(66 * Math.PI / 180, aspect, 0.08, 95.0);
+      const view = M4.viewFPS(eye, this.player.yaw, this.player.pitch);
+
+      gl.uniformMatrix4fv(this.locs.uProj, false, proj);
+      gl.uniformMatrix4fv(this.locs.uView, false, view);
+      gl.uniform3fv(this.locs.uCamPos, eye);
+      setLightingUniforms();
+
       this.drawNodeRecursive(this.root);
     }
 

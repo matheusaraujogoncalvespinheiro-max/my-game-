@@ -58,6 +58,21 @@
       return out;
     },
 
+    frustum(left, right, bottom, top, near, far) {
+      const rl = 1 / (right - left);
+      const tb = 1 / (top - bottom);
+      const nf = 1 / (near - far);
+      const out = new Float32Array(16);
+      out[0] = 2 * near * rl;
+      out[5] = 2 * near * tb;
+      out[8] = (right + left) * rl;
+      out[9] = (top + bottom) * tb;
+      out[10] = (far + near) * nf;
+      out[11] = -1;
+      out[14] = 2 * far * near * nf;
+      return out;
+    },
+
     fromTRS(pos, rot, scale, out) {
       out = out || new Float32Array(16);
       const sx = scale[0], sy = scale[1], sz = scale[2];

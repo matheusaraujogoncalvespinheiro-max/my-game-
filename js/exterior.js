@@ -1,24 +1,25 @@
-/* js/exterior.js — Walkable 3D Cena 2 Exterior (Estrada, Carro HB20, Muro, Morro & HGP Pacujá) */
+/* js/exterior.js — Enclosed Exterior Perimeter Corridor, 3D Power Generator Engine & Live Fuel Gauge Panel */
 (function (global) {
   'use strict';
 
   function buildCena2(engine, callbacks) {
     const state = {
-      headlightsOn: true,
-      trunkOpen: false,
-      ballKicks: 0,
-      collected: new Set(),
+      fuel: 78.0,          // Gasoline percentage (0..100). Power cuts out immediately at 0%!
+      fuelDrainRate: 0.72, // ~0.72%/sec (~108s from 78% to 0%, easy to feel tension and refuel!)
+      powerOn: true,
+      lowFuelWarned: false,
+      critFuelWarned: false,
+      corridorLights: [],
       areas: [
-        { id: 'porch',   name: 'Varanda da Casa',      x1: -3.5, x2: 3.5,  z1: 11.0,  z2: 15.6, spawn: [0, 0, 12.6, 0] },
-        { id: 'wall',    name: 'Muro & Bola',          x1: -6.5, x2: -1.5, z1: 6.0,   z2: 11.0, spawn: [-2.2, 0, 11.4, 0.45] },
-        { id: 'car',     name: 'Carro (HB20)',         x1: 0.0,  x2: 5.5,  z1: 3.0,   z2: 9.5,  spawn: [0.3, 0, 6.8, -0.85] },
-        { id: 'clearing',name: 'Terreiro & Poste',     x1: -5.5, x2: 4.5,  z1: -5.5,  z2: 3.0,  spawn: [-0.8, 0, 0.5, 0.1] },
-        { id: 'guarita', name: 'Guarita do HGP',       x1: -2.0, x2: 4.5,  z1: -7.2,  z2: -3.0, spawn: [0.6, 0, -2.5, -0.15] },
-        { id: 'hgp',     name: 'Portão do HGP',        x1: 4.5,  x2: 12.5, z1: -7.2,  z2: -3.0, spawn: [7.5, 0, -4.5, 0] }
+        { id: 'porch',      name: 'Varanda / Entrada',       x1: -2.4, x2: 2.4,  z1: 5.2,   z2: 8.8,  spawn: [0, 0, 6.9, Math.PI] },
+        { id: 'generator',  name: 'Corredor do Motor',       x1: -6.5, x2: -2.0, z1: 3.8,   z2: 8.8,  spawn: [-3.4, 0, 6.2, 0.2] },
+        { id: 'west_corr',  name: 'Corredor Lateral Oeste',  x1: -9.6, x2: -7.0, z1: -12.4, z2: 8.8,  spawn: [-8.4, 0, -2.0, 0] },
+        { id: 'north_corr', name: 'Corredor dos Fundos',     x1: -9.6, x2: 9.0,  z1: -12.4, z2: -9.8, spawn: [0, 0, -11.2, Math.PI * 0.5] },
+        { id: 'east_corr',  name: 'Corredor Lateral Leste',  x1: 6.4,  x2: 9.0,  z1: -12.4, z2: 8.8,  spawn: [7.8, 0, 0.5, Math.PI] }
       ]
     };
 
-    function box(x, y, z, w, h, d, tex, opts = {}) {
+    function wBox(x, y, z, w, h, d, tex, opts = {}) {
       const m = engine.box(w, h, d, opts.stretchUV);
       const node = engine.addNode({
         pos: [x, y, z],
@@ -31,9 +32,9 @@
         emissive: opts.emissive || 0,
         visible: opts.visible !== undefined ? opts.visible : true,
         noDraw: !!opts.noDraw,
+        doubleSided: !!opts.doubleSided,
         interactable: opts.interactable || null
       }, opts.parent);
-
       if (opts.collide) {
         engine.addCollider(x - w / 2, x + w / 2, z - d / 2, z + d / 2, {
           minY: y - h / 2,
@@ -44,427 +45,538 @@
       return node;
     }
 
-    function markFound(key, label) {
-      state.collected.add(key);
-      if (callbacks.onSubtitle) callbacks.onSubtitle(label);
+    // =========================================================================
+    // 1. ENCLOSED CONCRETE PERIMETER CORRIDOR FLOOR & OUTER WALLS AROUND HOUSE
+    //    (Cleanly split around the real house footprint & basement — ZERO interior clipping!)
+    // =========================================================================
+    const FY = -0.14; // Top floor surface at -0.06, cleanly below interior wooden floors (0.00)
+    // South front corridor floor (z = 6.2 -> 9.0, x = -9.8 -> +9.2)
+    wBox(-0.3, FY, 7.6, 19.0, 0.16, 2.8, 'concrete', { uvScale: [10, 2] });
+    // Generator Bay & Bathroom-South corridor alcove (x = -7.2 -> -2.0, z = 3.8 -> 6.2)
+    wBox(-4.6, FY, 5.0, 5.2, 0.16, 2.4, 'concrete', { uvScale: [3, 2] });
+    // West corridor floor (x = -9.8 -> -7.2, z = -12.6 -> 6.2)
+    wBox(-8.5, FY, -3.2, 2.6, 0.16, 18.8, 'concrete', { uvScale: [2, 10] });
+    // East corridor floor (x = +6.6 -> +9.2, z = -12.6 -> 6.2)
+    wBox(7.9, FY, -3.2, 2.6, 0.16, 18.8, 'concrete', { uvScale: [2, 10] });
+    // North rear corridor floor (z = -12.6 -> -10.0, x = -9.8 -> +9.2)
+    wBox(-0.3, FY, -11.3, 19.0, 0.16, 2.6, 'concrete', { uvScale: [10, 2] });
+    // Small exterior concrete notch fills matching L-shaped house perimeter
+    wBox(-6.4, FY, 1.8, 1.6, 0.16, 4.0, 'concrete', { uvScale: [1, 2] });
+    wBox(-5.0, FY, -7.5, 4.4, 0.16, 5.0, 'concrete', { uvScale: [2, 2] });
+    wBox( 4.7, FY, -7.5, 3.8, 0.16, 5.0, 'concrete', { uvScale: [2, 2] });
+    wBox( 5.9, FY,  4.7, 1.4, 0.16, 3.0, 'concrete', { uvScale: [1, 2] });
+
+    // Outer Perimeter Masonry Corridor Walls (enclosing ONLY a sleek ~2.5m service corridor around the house!)
+    const wallH = 3.55;
+    // South perimeter wall (z = 8.95)
+    wBox(-0.3, wallH * 0.5 - 0.06, 8.95, 19.2, wallH, 0.32, 'houseStoneBase', { uvScale: [10, 2], collide: true });
+    wBox(-0.3, wallH - 0.02, 8.95, 19.3, 0.14, 0.44, 'concrete');
+    // West perimeter wall (x = -9.75)
+    wBox(-9.75, wallH * 0.5 - 0.06, -1.8, 0.32, wallH, 21.8, 'houseStoneBase', { uvScale: [11, 2], collide: true });
+    wBox(-9.75, wallH - 0.02, -1.8, 0.44, 0.14, 21.9, 'concrete');
+    // East perimeter wall (x = +9.15)
+    wBox(9.15, wallH * 0.5 - 0.06, -1.8, 0.32, wallH, 21.8, 'houseStoneBase', { uvScale: [11, 2], collide: true });
+    wBox(9.15, wallH - 0.02, -1.8, 0.44, 0.14, 21.9, 'concrete');
+    // North perimeter wall (z = -12.55)
+    wBox(-0.3, wallH * 0.5 - 0.06, -12.55, 19.2, wallH, 0.32, 'houseStoneBase', { uvScale: [10, 2], collide: true });
+    wBox(-0.3, wallH - 0.02, -12.55, 19.3, 0.14, 0.44, 'concrete');
+
+    // Architectural Concrete Pilasters along the perimeter corridor walls for rich 3D depth
+    for (let px = -8.2; px <= 7.8; px += 3.2) {
+      wBox(px, wallH * 0.5 - 0.06, 8.76, 0.28, wallH, 0.16, 'concrete', { color: [0.78, 0.82, 0.80] });
+      wBox(px, wallH * 0.5 - 0.06, -12.36, 0.28, wallH, 0.16, 'concrete', { color: [0.78, 0.82, 0.80] });
+    }
+    for (let pz = -10.0; pz <= 6.8; pz += 3.35) {
+      wBox(-9.56, wallH * 0.5 - 0.06, pz, 0.16, wallH, 0.28, 'concrete', { color: [0.78, 0.82, 0.80] });
+      wBox( 8.96, wallH * 0.5 - 0.06, pz, 0.16, wallH, 0.28, 'concrete', { color: [0.78, 0.82, 0.80] });
     }
 
-    // =========================================================================
-    // 1. GROUND, DIRT PATH, CLEARING & BOUNDARIES
-    // =========================================================================
-    // Main grassy terrain
-    box(0, -0.08, -2, 58, 0.16, 48, 'grassDark', { uvScale: [20, 18] });
+    // Industrial Conduit Pipes running neatly along the upper perimeter corridor walls
+    engine.addNode({ pos: [-0.3, 2.75, 8.76], rot: [0, 0, Math.PI * 0.5], mesh: engine.cylinder(0.026, 0.026, 18.8, 10), tex: 'metal', color: [0.42, 0.46, 0.44] });
+    engine.addNode({ pos: [-9.56, 2.75, -1.8], rot: [Math.PI * 0.5, 0, 0], mesh: engine.cylinder(0.026, 0.026, 21.4, 10), tex: 'metal', color: [0.42, 0.46, 0.44] });
+    engine.addNode({ pos: [ 8.96, 2.75, -1.8], rot: [Math.PI * 0.5, 0, 0], mesh: engine.cylinder(0.026, 0.026, 21.4, 10), tex: 'metal', color: [0.42, 0.46, 0.44] });
 
-    // Dirt path from house porch (z=14) to clearing (z=-2)
-    box(0.0, 0.006, 8.2, 2.2, 0.02, 12.5, 'dirtPath', { uvScale: [2, 6] });
-    // Dirt clearing around streetlight & road to HGP gate
-    box(2.2, 0.007, -3.6, 13.5, 0.02, 7.6, 'dirtPath', { uvScale: [6, 4] });
-    // Paved approach in front of HGP gate
-    box(7.5, 0.012, -9.8, 16.5, 0.03, 5.2, 'concrete', { uvScale: [6, 3] });
-
-    // Outer walkable perimeter colliders (keep player smoothly inside playable yard)
-    engine.addCollider(-17, -15.5, -20, 18); // West limit
-    engine.addCollider(15.0, 17, -20, 18);   // East limit
-    engine.addCollider(-17, 17, 15.2, 17);   // South limit (house front)
-    engine.addCollider(-17, 17, -19, -17);   // Far North limit
-
-    // =========================================================================
-    // 2. HOUSE PORCH (BEHIND SPAWN AT z = +15.0) — RETURN TO HOUSE
-    // =========================================================================
-    box(0, 0.05, 14.9, 4.4, 0.12, 1.8, 'woodFloor', { uvScale: [3, 1] });
-    box(0, 1.65, 15.9, 6.2, 3.3, 0.35, 'wallpaperDark', { collide: true });
-    // House front door back inside (cannot be opened from outside if locked from inside!)
-    box(0, 1.15, 15.68, 1.12, 2.22, 0.08, 'frontDoor', {
-      stretchUV: true,
-      interactable: {
-        getLabel: () => (callbacks.isHouseLocked && callbacks.isHouseLocked())
-          ? '🔒 Porta da Casa — Trancada por dentro'
-          : 'Porta da Casa — Entrar de volta na casa',
-        onInteract: () => {
-          if (callbacks.isHouseLocked && callbacks.isHouseLocked()) {
-            global.SoundEngine.playLockedRattle();
-            callbacks.onSubtitle && callbacks.onSubtitle('🔒 Trancada por dentro! Não é possível abrir pelo lado de fora.');
-            return;
-          }
-          callbacks.onReturnHouse && callbacks.onReturnHouse();
-        }
-      }
-    });
-
-    // 3D Visitor standing outside the door when someone knocks (visible through live 3D peephole!)
-    const porchVisitor = engine.addNode({ pos: [0, 0.11, 14.05], visible: false });
-    box(-0.10, 0.38, 0, 0.14, 0.76, 0.16, 'woodDark', { color: [0.25, 0.3, 0.28], parent: porchVisitor });
-    box( 0.10, 0.38, 0, 0.14, 0.76, 0.16, 'woodDark', { color: [0.25, 0.3, 0.28], parent: porchVisitor });
-    box(0, 1.02, 0, 0.42, 0.58, 0.24, 'pillow', { color: [0.72, 0.85, 0.78], parent: porchVisitor });
-    box(-0.26, 0.98, 0, 0.11, 0.52, 0.14, 'pillow', { color: [0.68, 0.80, 0.74], parent: porchVisitor });
-    box( 0.26, 0.98, 0, 0.11, 0.52, 0.14, 'pillow', { color: [0.68, 0.80, 0.74], parent: porchVisitor });
-    box(0, 1.44, 0, 0.22, 0.26, 0.22, 'pillow', { color: [0.65, 0.78, 0.70], parent: porchVisitor }); // face
-    box(0, 1.56, 0.04, 0.25, 0.09, 0.30, 'metal', { color: [0.42, 0.55, 0.48], parent: porchVisitor }); // cap
-    state.porchVisitor = porchVisitor;
-    // Porch warm window glow
-    box(-1.6, 1.5, 15.7, 0.85, 1.15, 0.05, 'windowGlowGreen', { emissive: 0.45, stretchUV: true });
-    box( 1.6, 1.5, 15.7, 0.85, 1.15, 0.05, 'windowGlowGreen', { emissive: 0.45, stretchUV: true });
-    engine.addLight([0, 2.3, 14.6], [0.5, 0.85, 0.65], 6.5, true);
-
-    // =========================================================================
-    // 3. LEFT FOREGROUND: MURO COM GRAFITE ("CV") + BOLA DE BASQUETE + MATO
-    // =========================================================================
-    // Graffiti wall
-    box(-4.2, 0.92, 8.2, 0.44, 1.84, 2.9, 'wallGraffiti', {
-      stretchUV: true,
-      collide: true,
-      interactable: {
-        getLabel: () => 'Vasculhar Muro Pichado',
-        onInteract: () => {
-          markFound('muro', 'Muro de tijolos');
-          callbacks.onShowNote && callbacks.onShowNote(
-            'MURO PICHADO',
-            'Marcações recentes feitas às pressas com tinta preta (“CV”).\nNo pé do muro você encontra duas latas de spray vazias e uma página arrancada de receituário do HGP:\n“Pacientes da ala III não respondem a sedativos. Evacuar imediatamente.”'
-          );
-        }
-      }
-    });
-    box(-4.2, 1.88, 8.2, 0.56, 0.1, 3.05, 'concrete'); // wall coping
-
-    // Basketball in grass on the left
-    const ballNode = box(-2.25, 0.17, 9.6, 0.34, 0.34, 0.34, 'basketball', {
-      stretchUV: true,
-      interactable: {
-        getLabel: () => 'Examinar / Chutar Bola de Basquete',
-        onInteract: () => {
-          state.ballKicks++;
-          global.SoundEngine.playFootstep('concrete');
-          ballNode.pos[2] -= 0.45;
-          ballNode.pos[0] += (state.ballKicks % 2 === 0 ? 0.25 : -0.2);
-          ballNode.rot[0] -= 1.2;
-          if (ballNode.pos[2] < 3.5) {
-            ballNode.pos[0] = -2.25;
-            ballNode.pos[2] = 9.6;
-          }
-          callbacks.onSubtitle && callbacks.onSubtitle('Você chutou a bola de basquete no mato. Ela rola pesada pela grama úmida.');
-        }
-      }
-    });
-
-    // Tall Grass & Bush Clusters around path and wall
-    const bushCoords = [
-      [-2.8, 11.2, 1.2, 0.65], [-3.2, 6.2, 1.4, 0.8], [-1.7, 5.2, 0.9, 0.55],
-      [ 3.8, 10.6, 1.3, 0.7],  [ 4.4, 8.5, 1.5, 0.85], [-2.5, 2.2, 1.5, 0.9],
-      [ 4.6, 3.6, 1.6, 0.85],  [-4.8, 1.2, 1.8, 0.9]
-    ];
-    bushCoords.forEach(([bx, bz, bw, bh]) => {
-      box(bx, bh * 0.45, bz, bw, bh, bw * 0.9, 'grassDark', {
-        color: [0.85, 1.15, 0.9],
-        rot: [0, bx * 0.4, 0]
+    // Helper: Caged Industrial Wall Bulkhead Lamp (turns off during power blackout!)
+    function addCorridorLamp(x, y, z, lightPos, color, range) {
+      wBox(x, y, z, 0.18, 0.24, 0.12, 'metal', { color: [0.28, 0.32, 0.30] });
+      const bulb = wBox(x + (lightPos[0] - x) * 0.18, y, z + (lightPos[2] - z) * 0.18, 0.12, 0.16, 0.10, 'lampGlow', {
+        color,
+        emissive: 0.90
       });
-    });
-
-    // Searchable bright-lit bushes in front of the car headlights
-    box(-1.8, 0.52, 2.2, 1.3, 1.0, 1.2, 'grassDark', {
-      color: [1.1, 1.4, 1.15],
-      interactable: {
-        getLabel: () => 'Vasculhar Mato Iluminado pelos Faróis',
-        onInteract: () => {
-          markFound('arbusto', 'Pegadas no mato');
-          callbacks.onShowNote && callbacks.onShowNote(
-            'MATO ILUMINADO PELOS FARÓIS',
-            'Pegadas fundas na lama saem da porta do carro em direção à estrada do hospital.\nPreso num galho você encontra um chaveiro com etiqueta: “Portaria HGP - Reserva”.'
-          );
-        }
-      }
-    });
-
-    // =========================================================================
-    // 4. CARRO 3D REAL IMPORTADO (MODELO EXTERNO GLTF + FARÓIS + VASCULHA)
-    // =========================================================================
-    const carRoot = engine.addNode({ pos: [2.5, 0, 6.1], rot: [0, 0.42, 0] });
-    const headlightNodes = [];
-
-    if (global.CarModelAsset) {
-      const carParts = global.CarModelAsset.buildMeshes(engine);
-      for (const part of carParts) {
-        const node = engine.addNode({
-          pos: [0, 0, 0],
-          mesh: part.mesh,
-          tex: part.tex,
-          color: part.color,
-          emissive: part.emissive,
-          doubleSided: true
-        }, carRoot);
-        if (part.mat === 'right_front_light') {
-          headlightNodes.push(node);
-        }
-      }
+      const light = engine.addLight(lightPos, color, range, true);
+      state.corridorLights.push({ bulb, light, baseEmissive: 0.90 });
     }
-
-    const carHeadlight = engine.addLight([0.2, 0.85, 2.2], [0.75, 1.0, 0.82], 13.5, true);
-    const carBeamPatch = box(0.4, 0.02, 2.3, 2.4, 0.01, 4.4, 'dirtPath', {
-      emissive: 0.35,
-      color: [0.7, 1.0, 0.82],
-      rot: [0, 0.42, 0]
-    });
-
-    // Clickable Car Headlights / Hood
-    box(0, 0.68, -1.45, 1.65, 0.55, 1.05, 'carPaint', {
-      parent: carRoot,
-      noDraw: true,
-      interactable: {
-        getLabel: () => state.headlightsOn ? 'Desligar Faróis / Examinar Capô' : 'Ligar Faróis do Carro',
-        onInteract: () => {
-          state.headlightsOn = !state.headlightsOn;
-          carHeadlight.enabled = state.headlightsOn;
-          for (const hn of headlightNodes) {
-            hn.emissive = state.headlightsOn ? 0.95 : 0.0;
-          }
-          carBeamPatch.visible = state.headlightsOn;
-          global.SoundEngine.playSwitchClick();
-          callbacks.onSubtitle && callbacks.onSubtitle(
-            state.headlightsOn ? 'Os faróis iluminam o mato à frente.' : 'Você apagou os faróis. O motor ainda estala de quente.'
-          );
-        }
-      }
-    });
-
-    // Clickable Driver Door / Interior Search
-    box(-0.90, 0.72, -0.05, 0.25, 0.85, 1.35, 'carPaint', {
-      parent: carRoot,
-      noDraw: true,
-      interactable: {
-        getLabel: () => 'Vasculhar Interior do Carro (Porta do Motorista)',
-        onInteract: () => {
-          markFound('carro-interior', 'Interior do carro');
-          callbacks.onShowNote && callbacks.onShowNote(
-            'INTERIOR DO CARRO',
-            'A porta está destrancada e a chave ainda está na ignição.\nNo banco do passageiro você encontra um crachá manchado:\n“HGP PACUJÁ — Dr. Marcos — Setor de Triagem”.\nNo painel há um bilhete: “Não volte para o hospital depois das 23h.”'
-          );
-        }
-      }
-    });
-
-    // Clickable Rear Trunk / Boot Search
-    box(0, 0.72, 1.85, 1.55, 0.85, 0.38, 'carPaint', {
-      parent: carRoot,
-      noDraw: true,
-      interactable: {
-        getLabel: () => 'Vasculhar Porta-Malas do Carro',
-        onInteract: () => {
-          state.trunkOpen = !state.trunkOpen;
-          global.SoundEngine.playDoorCreak(true);
-          markFound('porta-malas', 'Porta-malas');
-          callbacks.onShowNote && callbacks.onShowNote(
-            'PORTA-MALAS DO CARRO',
-            'Você destrancou e vasculhou o porta-malas:\n- 1 caixa de primeiros socorros aberta\n- 1 lanterna reserva sem pilhas\n- 1 jaleco branco rasgado com marcas de terra.'
-          );
-        }
-      }
-    });
-
-    // Car collider (aligned around rotated car footprint)
-    engine.addCollider(1.0, 4.0, 4.1, 8.1);
+    addCorridorLamp(-3.8, 2.55, 3.86, [-3.8, 2.35, 4.45], [0.95, 0.90, 0.68], 8.5); // Generator bay work light
+    addCorridorLamp( 0.0, 2.40, 8.74, [ 0.0, 2.25, 8.10], [0.68, 0.92, 0.74], 7.5); // Front corridor light
+    addCorridorLamp(-9.54, 2.40, -2.0, [-8.8, 2.25, -2.0], [0.72, 0.88, 0.72], 8.0); // West corridor light
+    addCorridorLamp( 8.94, 2.40, -1.5, [ 8.2, 2.25, -1.5], [0.72, 0.88, 0.72], 8.0); // East corridor light
+    addCorridorLamp( 0.0, 2.40, -12.34, [0.0, 2.25, -11.6], [0.72, 0.88, 0.72], 8.0); // North rear corridor light
 
     // =========================================================================
-    // 5. POSTE DE LUZ + FIAÇÃO + MORRO / FAVELA (EXATAMENTE COMO NA CENA 2)
+    // 2. COMPLETE 3D EXTERIOR HOUSE CLADDING, ROOF, GABLES, WINDOWS & PORCH
     // =========================================================================
-    // Utility Pole in clearing
-    box(-1.6, 3.6, -3.8, 0.24, 7.2, 0.24, 'concrete', { collide: true });
-    box(-1.2, 6.8, -3.8, 1.1, 0.14, 0.14, 'metal');
-    const poleBulb = box(-0.65, 6.65, -3.8, 0.36, 0.14, 0.22, 'lampGlow', { emissive: 0.95 });
-    const poleLight = engine.addLight([-0.6, 5.8, -3.6], [0.65, 1.0, 0.78], 16.5, true);
+    function buildExteriorWindow(cfg) {
+      const ww = cfg.w || 1.02;
+      const wh = cfg.h || 1.30;
+      const d = cfg.dir;
+      const trimCol = [0.92, 0.86, 0.80];
 
-    // Poster on utility pole
-    box(-1.46, 1.5, -3.8, 0.04, 0.48, 0.36, 'warningSign', {
-      stretchUV: true,
-      interactable: {
-        getLabel: () => 'Ler Cartaz Colado no Poste',
-        onInteract: () => callbacks.onShowNote && callbacks.onShowNote(
-          'AVISO DA PREFEITURA / HGP',
-          '“TOQUE DE RECOLHER EM PACUJÁ.\nMantenha portas trancadas e cortinas fechadas.\nQualquer pessoa encontrada vagando à noite deverá ser encaminhada à triagem do Porte III.”'
-        )
-      }
-    });
+      const mwBox = (u, v, out, su, sv, sout, tex, opts = {}) => {
+        if (cfg.axis === 'z') {
+          return wBox(cfg.x + u, cfg.y + v, cfg.z + d * out, su, sv, sout, tex, opts);
+        }
+        return wBox(cfg.x + d * out, cfg.y + v, cfg.z + u, sout, sv, su, tex, opts);
+      };
 
-    // Power lines stretching toward hill & hospital
-    box(-6.0, 6.6, -5.6, 9.2, 0.03, 0.03, 'metal', { rot: [0, -0.35, 0] });
-    box(3.2, 6.6, -6.2, 10.5, 0.03, 0.03, 'metal', { rot: [0, 0.44, 0] });
+      const winInteract = cfg.label ? {
+        getLabel: () => cfg.label,
+        onInteract: () => {
+          callbacks.onSubtitle && callbacks.onSubtitle('A cortina preta está fechada por dentro.');
+        }
+      } : null;
 
-    // Lower Hill House ("Casebre" near road)
-    box(-7.5, 1.4, -7.2, 4.2, 2.8, 3.6, 'favelaWall', { collide: true });
-    box(-6.2, 1.6, -5.38, 0.65, 0.55, 0.05, 'windowGlowGreen', { emissive: 0.8, stretchUV: true });
-    box(-7.8, 1.6, -5.38, 0.65, 0.55, 0.05, 'windowGlowGreen', { emissive: 0.8, stretchUV: true });
-
-    // Morro / Favela Hillside (Upper-Left background climbing up like Cena 2.jpg)
-    box(-15.5, 1.5, -14.5, 18, 3.5, 11, 'grassDark', { color: [0.55, 0.75, 0.6] });
-    box(-17.5, 4.0, -17.5, 16, 4.5, 9,  'grassDark', { color: [0.45, 0.65, 0.5] });
-
-    const favelaHouses = [
-      [-10.5, 3.6, -12.5, 2.8, 2.2, 2.6, true],
-      [-13.8, 4.2, -13.2, 3.2, 2.6, 2.8, false],
-      [-17.2, 4.8, -12.8, 3.0, 2.8, 2.6, true],
-      [-11.8, 5.6, -15.5, 3.0, 2.4, 2.6, true],
-      [-15.2, 6.4, -16.0, 3.4, 2.8, 2.8, true],
-      [-18.8, 6.8, -15.8, 3.0, 2.6, 2.6, false],
-      [-13.2, 7.6, -18.2, 3.2, 2.6, 2.6, true],
-      [-16.8, 8.2, -18.6, 3.4, 3.0, 2.8, true],
-      [-20.4, 8.0, -17.5, 3.0, 2.6, 2.6, true]
-    ];
-    favelaHouses.forEach(([hx, hy, hz, hw, hh, hd, lit]) => {
-      box(hx, hy, hz, hw, hh, hd, 'favelaWall');
-      if (lit) {
-        box(hx - 0.3, hy + 0.2, hz + hd / 2 + 0.04, 0.52, 0.44, 0.04, 'windowGlowGreen', {
-          emissive: 0.85,
-          stretchUV: true
+      if (!cfg.seeThrough) {
+        mwBox(0, 0, 0.014, ww - 0.04, wh - 0.04, 0.018, 'windowClosedCurtain', {
+          stretchUV: true,
+          emissive: 0.22,
+          interactable: winInteract
         });
       }
+
+      const sashOut = 0.042;
+      mwBox(0,  wh * 0.5 - 0.030, sashOut, ww - 0.04, 0.040, 0.034, 'doorTrim', { color: trimCol });
+      mwBox(0, -wh * 0.5 + 0.030, sashOut, ww - 0.04, 0.040, 0.034, 'doorTrim', { color: trimCol });
+      mwBox(-ww * 0.5 + 0.030, 0, sashOut, 0.040, wh - 0.04, 0.034, 'doorTrim', { color: trimCol });
+      mwBox( ww * 0.5 - 0.030, 0, sashOut, 0.040, wh - 0.04, 0.034, 'doorTrim', { color: trimCol });
+      mwBox(0, 0, sashOut - 0.004, 0.032, wh - 0.08, 0.026, 'doorTrim', { color: [0.85, 0.78, 0.72] });
+      mwBox(0, 0, sashOut - 0.006, ww - 0.08, 0.026, 0.024, 'doorTrim', { color: [0.85, 0.78, 0.72] });
+
+      mwBox(-ww * 0.5 - 0.034, 0, 0.050, 0.068, wh + 0.08, 0.064, 'doorTrim', { color: trimCol });
+      mwBox( ww * 0.5 + 0.034, 0, 0.050, 0.068, wh + 0.08, 0.064, 'doorTrim', { color: trimCol });
+      mwBox(0, wh * 0.5 + 0.040, 0.056, ww + 0.16, 0.070, 0.074, 'doorTrim', { color: trimCol });
+      mwBox(0, wh * 0.5 + 0.082, 0.070, ww + 0.22, 0.038, 0.098, 'doorTrim', { color: [1.02, 0.96, 0.90] });
+      mwBox(0, -wh * 0.5 - 0.030, 0.082, ww + 0.20, 0.052, 0.138, 'houseStoneBase', { color: [0.95, 0.96, 0.94] });
+      mwBox(0, -wh * 0.5 - 0.072, 0.042, ww + 0.10, 0.038, 0.054, 'doorTrim', { color: [0.78, 0.72, 0.66] });
+    }
+
+    function cladWall(axis, coord, start, end, height, openings) {
+      const sorted = (openings || []).slice().sort((a, b) => a.from - b.from);
+      const segs = [];
+      let cur = start;
+      for (const op of sorted) {
+        if (op.from > cur + 0.005) segs.push({ from: cur, to: op.from, bot: 0, top: height });
+        if (op.bottom > 0.005) segs.push({ from: op.from, to: op.to, bot: 0, top: op.bottom });
+        if (op.top < height - 0.005) segs.push({ from: op.from, to: op.to, bot: op.top, top: height });
+        cur = op.to;
+      }
+      if (cur < end - 0.005) segs.push({ from: cur, to: end, bot: 0, top: height });
+
+      for (const s of segs) {
+        const len = s.to - s.from;
+        const sh = s.top - s.bot;
+        const mid = (s.from + s.to) * 0.5;
+        const my = (s.bot + s.top) * 0.5;
+        if (axis === 'z') {
+          wBox(mid, my, coord, len, sh, 0.04, 'houseExteriorWall', { uvScale: [Math.max(1, len * 0.5), Math.max(1, sh * 0.5)] });
+        } else {
+          wBox(coord, my, mid, 0.04, sh, len, 'houseExteriorWall', { uvScale: [Math.max(1, len * 0.5), Math.max(1, sh * 0.5)] });
+        }
+      }
+    }
+
+    const EH = 3.12;
+    // Hallway South Front Wall (REAL open doorway + 2 REAL see-through windows!)
+    cladWall('z', 5.21, -2.02, 2.02, EH, [
+      { from: -1.58, to: -0.82, bottom: 0.85, top: 2.22 },
+      { from: -0.55, to:  0.55, bottom: 0.0,  top: 2.24 },
+      { from:  0.82, to:  1.58, bottom: 0.85, top: 2.22 }
+    ]);
+    buildExteriorWindow({ x: -1.20, y: 1.535, z: 5.22, axis: 'z', dir: 1, w: 0.78, h: 1.38, seeThrough: true });
+    buildExteriorWindow({ x:  1.20, y: 1.535, z: 5.22, axis: 'z', dir: 1, w: 0.78, h: 1.38, seeThrough: true });
+
+    // Hallway West Exposed Wall (REAL see-through window!)
+    cladWall('x', -2.01, 3.70, 5.22, EH, [{ from: 3.20, to: 4.40, bottom: 0.85, top: 2.22 }]);
+    buildExteriorWindow({ x: -2.02, y: 1.535, z: 3.80, axis: 'x', dir: -1, w: 1.18, h: 1.38, seeThrough: true });
+
+    // Bathroom South Wall (Generator Bay Backdrop!) & West Wall
+    cladWall('z', 3.81, -5.62, -1.98, EH, []);
+    wBox(-3.80, 0.16, 3.83, 3.68, 0.42, 0.08, 'houseStoneBase', { uvScale: [3, 1] });
+    cladWall('x', -5.61, 0.0, 3.82, EH, []);
+    wBox(-5.63, 0.16, 1.91, 0.08, 0.42, 3.84, 'houseStoneBase', { uvScale: [3, 1] });
+    buildExteriorWindow({ x: -5.62, y: 1.70, z: 2.80, axis: 'x', dir: -1, w: 0.92, h: 1.14, label: 'Janela do Banheiro (Cortina preta fechada)' });
+
+    // Living Room, Bedroom, Office, Kitchen & Storage Exterior Cladding + Closed-Curtain Windows
+    cladWall('z', -0.19, -7.22, -5.58, EH, []);
+    cladWall('x', -7.21, -5.02, -0.18, EH, []);
+    wBox(-7.23, 0.16, -2.60, 0.08, 0.42, 4.86, 'houseStoneBase', { uvScale: [3, 1] });
+    buildExteriorWindow({ x: -7.22, y: 1.54, z: -2.60, axis: 'x', dir: -1, w: 1.76, h: 1.48, label: 'Janela da Sala (Cortina preta fechada)' });
+    cladWall('z', -5.01, -7.22, -2.78, EH, []);
+
+    cladWall('x', -2.81, -10.02, -5.00, EH, []);
+    cladWall('z', -10.01, -2.82, 2.82, EH, []);
+    wBox(0, 0.16, -10.03, 5.66, 0.42, 0.08, 'houseStoneBase', { uvScale: [4, 1] });
+    buildExteriorWindow({ x: -1.35, y: 1.56, z: -10.02, axis: 'z', dir: -1, w: 1.18, h: 1.38, label: 'Janela do Quarto (Cortina preta fechada)' });
+    buildExteriorWindow({ x:  1.35, y: 1.56, z: -10.02, axis: 'z', dir: -1, w: 1.18, h: 1.38, label: 'Janela do Quarto (Cortina preta fechada)' });
+    cladWall('x', 2.81, -10.02, -5.00, EH, []);
+
+    cladWall('z', -5.01, 2.78, 6.62, EH, []);
+    cladWall('x', 6.61, -5.02, 3.22, EH, []);
+    wBox(6.63, 0.16, -0.90, 0.08, 0.42, 8.26, 'houseStoneBase', { uvScale: [5, 1] });
+    buildExteriorWindow({ x: 6.62, y: 1.56, z: -2.90, axis: 'x', dir: 1, w: 1.28, h: 1.38, label: 'Janela do Escritório (Cortina preta fechada)' });
+    buildExteriorWindow({ x: 6.62, y: 1.60, z:  1.65, axis: 'x', dir: 1, w: 1.18, h: 1.30, label: 'Janela da Cozinha (Cortina preta fechada)' });
+    cladWall('z', 3.21, 5.18, 6.62, EH, []);
+
+    cladWall('z', 6.21, 1.98, 5.22, EH, []);
+    wBox(3.60, 0.16, 6.23, 3.28, 0.42, 0.08, 'houseStoneBase', { uvScale: [3, 1] });
+    buildExteriorWindow({ x: 3.60, y: 1.66, z: 6.22, axis: 'z', dir: 1, w: 1.12, h: 1.24, label: 'Janela da Despensa (Cortina preta fechada)' });
+    cladWall('x', 5.21, 3.20, 6.22, EH, []);
+    wBox(5.23, 0.16, 4.71, 0.08, 0.42, 3.04, 'houseStoneBase', { uvScale: [2, 1] });
+    cladWall('x', 2.00, 5.18, 6.22, EH, []);
+
+    [
+      [-2.02, 5.21], [2.00, 5.21], [2.00, 6.21], [5.21, 6.21],
+      [-5.61, 3.81], [-7.21, -0.19], [-7.21, -5.01], [6.61, -5.01], [6.61, 3.21],
+      [-2.81, -10.01], [2.81, -10.01]
+    ].forEach(([cx, cz]) => {
+      wBox(cx, 1.56, cz, 0.22, 3.16, 0.22, 'houseStoneBase', { color: [0.85, 0.88, 0.86] });
     });
+
+    // Full Two-Slope Colonial Clay-Tiled Pitched Roof + Gables + Chimney
+    const mainZC = -1.6;
+    const roofW = 14.8, roofCX = -0.3, ridgeY = 5.65, eaveY = 3.08, halfSpanZ = 8.4;
+    const roofPitch = Math.atan2(ridgeY - eaveY, halfSpanZ);
+    const slopeLen = Math.hypot(halfSpanZ + 0.35, ridgeY - eaveY + 0.1);
+    wBox(roofCX, (ridgeY + eaveY) * 0.5 + 0.04, mainZC + halfSpanZ * 0.5, roofW, 0.18, slopeLen, 'roofTiles', { rot: [roofPitch, 0, 0], uvScale: [9, 5] });
+    wBox(roofCX, (ridgeY + eaveY) * 0.5 + 0.04, mainZC - halfSpanZ * 0.5, roofW, 0.18, slopeLen, 'roofTiles', { rot: [-roofPitch, 0, 0], uvScale: [9, 5] });
+    wBox(roofCX, ridgeY + 0.08, mainZC, roofW + 0.1, 0.22, 0.28, 'doorTrim', { color: [0.68, 0.48, 0.36] });
+    wBox(roofCX, eaveY - 0.02, mainZC + halfSpanZ + 0.22, roofW, 0.16, 0.08, 'doorTrim', { color: [0.76, 0.70, 0.64] });
+    wBox(roofCX, eaveY - 0.04, mainZC + halfSpanZ + 0.28, roofW + 0.04, 0.09, 0.09, 'metal', { color: [0.36, 0.40, 0.38] });
+    const gableH = ridgeY - 3.08;
+    const westGable = engine.customMesh([0, 0, -halfSpanZ, 0, 0, halfSpanZ, 0, gableH, 0], [-1, 0, 0, -1, 0, 0, -1, 0, 0], [0, 1, 3, 1, 1.5, 0], [0, 1, 2], [-0.05, 0, -halfSpanZ], [0.05, gableH, halfSpanZ]);
+    const eastGable = engine.customMesh([0, 0, halfSpanZ, 0, 0, -halfSpanZ, 0, gableH, 0], [1, 0, 0, 1, 0, 0, 1, 0, 0], [0, 1, 3, 1, 1.5, 0], [0, 1, 2], [-0.05, 0, -halfSpanZ], [0.05, gableH, halfSpanZ]);
+    engine.addNode({ pos: [roofCX - roofW * 0.48, 3.08, mainZC], mesh: westGable, tex: 'houseExteriorWall' });
+    engine.addNode({ pos: [roofCX + roofW * 0.48, 3.08, mainZC], mesh: eastGable, tex: 'houseExteriorWall' });
+    wBox(-3.6, 5.25, -3.2, 0.82, 1.85, 0.82, 'houseStoneBase', { color: [0.78, 0.74, 0.70] });
+    wBox(-3.6, 6.22, -3.2, 0.96, 0.12, 0.96, 'concrete', { color: [0.65, 0.68, 0.66] });
+
+    // Covered Wooden Front Porch (open on front + West side toward the Generator Bay!)
+    const pZ1 = 5.20, pZ2 = 7.36, pZC = (pZ1 + pZ2) * 0.5;
+    wBox(-0.04, -0.05, pZC, 4.02, 0.07, pZ2 - pZ1, 'woodFloor', { uvScale: [3, 2] });
+    wBox(-0.04, -0.10, pZC, 3.96, 0.08, pZ2 - pZ1 - 0.04, 'houseStoneBase', { uvScale: [3, 1] });
+    wBox(0, -0.06, pZ2 + 0.18, 2.10, 0.05, 0.34, 'woodFloor', { uvScale: [2, 1] });
+    wBox(-0.04, 2.84, pZC + 0.12, 4.38, 0.12, (pZ2 - pZ1) + 0.44, 'roofTiles', { rot: [0.165, 0, 0], uvScale: [3, 2] });
+    wBox(-0.04, 2.76, pZC + 0.10, 4.20, 0.05, (pZ2 - pZ1) + 0.30, 'ceiling', { rot: [0.165, 0, 0], uvScale: [3, 2] });
+    wBox(-0.04, 2.58, pZ2 + 0.22, 4.40, 0.15, 0.10, 'doorTrim', { color: [0.84, 0.78, 0.72] });
+    [-1.96, -1.06, 1.06, 1.88].forEach((px) => {
+      wBox(px, 0.28, pZ2 - 0.08, 0.24, 0.56, 0.24, 'houseStoneBase', { collide: true });
+      wBox(px, 0.58, pZ2 - 0.08, 0.28, 0.06, 0.28, 'concrete');
+      wBox(px, 1.56, pZ2 - 0.08, 0.13, 1.96, 0.13, 'doorTrim', { color: [0.92, 0.86, 0.80] });
+      wBox(px, 2.56, pZ2 - 0.08, 0.20, 0.08, 0.20, 'doorTrim', { color: [0.96, 0.90, 0.84] });
+    });
+    // Porch hanging lantern (controlled by house generator power!)
+    wBox(0, 2.66, 6.22, 0.03, 0.22, 0.03, 'metal');
+    wBox(0, 2.52, 6.22, 0.20, 0.06, 0.20, 'metal', { color: [0.22, 0.24, 0.22] });
+    const porchLanternBulb = wBox(0, 2.40, 6.22, 0.14, 0.16, 0.14, 'lampGlow', { color: [0.92, 1.0, 0.82], emissive: 0.92 });
+    const porchLanternLight = engine.addLight([0, 2.28, 6.32], [0.68, 0.92, 0.72], 8.2, true);
+    state.corridorLights.push({ bulb: porchLanternBulb, light: porchLanternLight, baseEmissive: 0.92 });
 
     // =========================================================================
-    // 6. GUARITA, GRADE DE FERRO, PORTÃO COM CORRENTE & HGP (PORTE III)
+    // 3. 3D INDUSTRIAL POWER GENERATOR ENGINE + LIVE FUEL GAUGE PANEL + JERRYCANS
+    //    (Located in the illuminated concrete alcove right beside the porch at x = -3.95, z = 4.65!)
     // =========================================================================
-    // Tall Iron Fence along z = -7.5 (split at Gate x in [6.0..9.0])
-    box(-0.5, 0.25, -7.5, 3.2, 0.5, 0.24, 'concrete', { collide: true });
-    box(3.8,  0.25, -7.5, 4.4, 0.5, 0.24, 'concrete', { collide: true });
-    box(12.2, 0.25, -7.5, 6.4, 0.5, 0.24, 'concrete', { collide: true });
-    // Fence top & bottom horizontal bars
-    box(2.0,  2.15, -7.5, 8.0, 0.08, 0.08, 'metal', { collide: true });
-    box(12.2, 2.15, -7.5, 6.4, 0.08, 0.08, 'metal', { collide: true });
-    // Vertical iron bars
-    for (let fx = -1.8; fx <= 15.2; fx += 0.34) {
-      if (fx > 6.05 && fx < 8.95) continue; // Gate opening
-      box(fx, 1.35, -7.5, 0.05, 2.2, 0.05, 'metal', { color: [0.3, 0.35, 0.32] });
-    }
+    const genRoot = engine.addNode({ pos: [-3.95, -0.06, 4.65] });
+    const genVibeRoot = engine.addNode({ pos: [0, 0, 0] }, genRoot);
 
-    // Padlocked Double Gate at x = 7.5, z = -7.5
-    for (let gx = 6.2; gx <= 8.8; gx += 0.28) {
-      box(gx, 1.35, -7.5, 0.05, 2.25, 0.05, 'metal', { color: [0.35, 0.4, 0.38] });
-    }
-    box(7.5, 2.15, -7.5, 3.0, 0.09, 0.09, 'metal');
-    box(7.5, 1.05, -7.5, 3.0, 0.08, 0.08, 'metal', { collide: true });
-    // Full double-gate interaction hitbox so aiming anywhere on the gate triggers inspection
-    box(7.5, 1.25, -7.5, 2.9, 2.2, 0.24, 'metal', {
-      noDraw: true,
-      interactable: {
-        getLabel: () => 'Examinar Portão do HGP (Corrente e Cadeado)',
-        onInteract: () => {
-          global.SoundEngine.playLockedRattle();
-          callbacks.onShowNote && callbacks.onShowNote(
-            'PORTÃO DO HGP — TRANCADO COM CORRENTE',
-            'Uma corrente grossa e um cadeado travam os dois portões de ferro.\nPelas grades você vê a entrada da recepção do Hospital Geral de Pacujá vazia, com as luzes verdes piscando lá dentro.'
-          );
-        }
+    function refuelGenerator() {
+      const wasDead = !state.powerOn || state.fuel <= 0.01;
+      if (state.fuel >= 99.5 && state.powerOn) {
+        callbacks.onSubtitle && callbacks.onSubtitle('⛽ O tanque de gasolina do motor gerador já está cheio (100%)!');
+        return;
       }
-    });
-    // Chain & padlock visual
-    box(7.5, 1.05, -7.42, 0.36, 0.16, 0.1, 'metal', { color: [0.7, 0.78, 0.72] });
+      state.fuel = Math.min(100, state.fuel + 55);
+      state.lowFuelWarned = false;
+      state.critFuelWarned = false;
+      if (global.SoundEngine.playGeneratorRefuel) {
+        global.SoundEngine.playGeneratorRefuel(wasDead);
+      }
+      if (wasDead) {
+        state.powerOn = true;
+        applyPowerState(true);
+        callbacks.onPowerChange && callbacks.onPowerChange(true);
+        callbacks.onSubtitle && callbacks.onSubtitle(`⚡ Você abasteceu o motor (${Math.round(state.fuel)}%)! A energia da casa voltou!`);
+      } else {
+        callbacks.onSubtitle && callbacks.onSubtitle(`⛽ Você abasteceu o motor gerador. Gasolina atual: ${Math.round(state.fuel)}%.`);
+      }
+      redrawFuelPanel(true);
+    }
 
-    // Guarita / Security Booth (x = 2.0, z = -6.0, just like 1.png!)
-    box(2.0, 1.35, -6.0, 2.6, 2.7, 2.3, 'concrete', { collide: true });
-    box(2.0, 2.78, -6.0, 3.2, 0.18, 2.8, 'concrete'); // flat roof overhang
-    // Guarita glowing windows
-    box(2.0, 1.55, -4.83, 1.5, 0.95, 0.05, 'windowGlowGreen', {
-      emissive: 0.75,
+    const genInteract = {
+      getLabel: () => state.powerOn
+        ? `⛽ Abastecer Motor Gerador (Gasolina: ${Math.round(state.fuel)}%)`
+        : '⚡ Motor sem Gasolina! Abastecer p/ Religar Energia',
+      onInteract: refuelGenerator
+    };
+
+    // Concrete generator pad & safety yellow curb border
+    wBox(0, 0.05, 0, 1.56, 0.10, 1.02, 'concrete', { color: [0.68, 0.72, 0.70], parent: genRoot });
+    wBox(0, 0.105, 0.50, 1.58, 0.03, 0.05, 'brassPolished', { color: [1.0, 0.85, 0.18], parent: genRoot });
+
+    // Heavy steel vibration-mount skid frame + protective tubular cage
+    wBox(0, 0.15, 0, 1.24, 0.08, 0.74, 'metal', { color: [0.18, 0.20, 0.22], parent: genRoot });
+    [[-0.58, -0.34], [0.58, -0.34], [-0.58, 0.34], [0.58, 0.34]].forEach(([cx, cz]) => {
+      engine.addNode({ pos: [cx, 0.52, cz], mesh: engine.cylinder(0.022, 0.022, 0.72, 10), tex: 'metal', color: [0.22, 0.24, 0.26] }, genRoot);
+    });
+    wBox(0, 0.88, -0.34, 1.20, 0.04, 0.04, 'metal', { color: [0.22, 0.24, 0.26], parent: genRoot });
+    wBox(0, 0.88,  0.34, 1.20, 0.04, 0.04, 'metal', { color: [0.22, 0.24, 0.26], parent: genRoot });
+    wBox(-0.58, 0.88, 0, 0.04, 0.04, 0.72, 'metal', { color: [0.22, 0.24, 0.26], parent: genRoot });
+    wBox( 0.58, 0.88, 0, 0.04, 0.04, 0.72, 'metal', { color: [0.22, 0.24, 0.26], parent: genRoot });
+
+    // Vibrating Engine Assembly: Crankcase + Finned Cylinder Block + Alternator Drum + Spinning Flywheel!
+    wBox(-0.16, 0.44, 0, 0.52, 0.44, 0.44, 'metal', { color: [0.28, 0.32, 0.34], parent: genVibeRoot, interactable: genInteract });
+    // Alternator stator drum (industrial blue-steel cylinder)
+    engine.addNode({ pos: [0.28, 0.44, 0], rot: [0, 0, Math.PI * 0.5], mesh: engine.cylinder(0.21, 0.21, 0.42, 20), tex: 'metal', color: [0.24, 0.38, 0.48], interactable: genInteract }, genVibeRoot);
+    // Spinning 3D Cooling Fan / Flywheel on left side of engine!
+    const genFlywheel = engine.addNode({ pos: [-0.45, 0.44, 0] }, genVibeRoot);
+    engine.addNode({ pos: [0, 0, 0], rot: [0, 0, Math.PI * 0.5], mesh: engine.cylinder(0.17, 0.17, 0.05, 18), tex: 'chromePolished', color: [0.75, 0.80, 0.80] }, genFlywheel);
+    wBox(-0.025, 0, 0, 0.03, 0.31, 0.05, 'brassPolished', { color: [0.95, 0.75, 0.15], parent: genFlywheel });
+    wBox(-0.025, 0, 0, 0.03, 0.05, 0.31, 'brassPolished', { color: [0.95, 0.75, 0.15], parent: genFlywheel });
+
+    // Industrial Red Steel Top Gasoline Tank + Chrome Fuel Cap!
+    wBox(-0.04, 0.78, 0, 0.86, 0.22, 0.48, 'clothesFabric', { color: [0.72, 0.14, 0.12], parent: genVibeRoot, interactable: genInteract });
+    engine.addNode({ pos: [-0.28, 0.91, 0.06], mesh: engine.cylinder(0.042, 0.046, 0.04, 14), tex: 'chromePolished', interactable: genInteract }, genVibeRoot);
+
+    // Exhaust Muffler & Vertical Pipe
+    engine.addNode({ pos: [-0.36, 0.74, -0.26], mesh: engine.cylinder(0.055, 0.055, 0.28, 14), tex: 'metal', color: [0.24, 0.22, 0.20] }, genVibeRoot);
+    engine.addNode({ pos: [-0.36, 1.08, -0.26], mesh: engine.cylinder(0.024, 0.024, 0.44, 12), tex: 'metal', color: [0.32, 0.30, 0.28] }, genVibeRoot);
+
+    // Heavy Insulated Power Conduit Cables running from Generator into House Electrical Breaker Box (z = 3.85)!
+    engine.addNode({ pos: [0.46, 0.42, -0.40], rot: [Math.PI * 0.5, 0, 0], mesh: engine.cylinder(0.028, 0.028, 0.82, 10), tex: 'metal', color: [0.10, 0.11, 0.12] }, genRoot);
+    engine.addNode({ pos: [0.46, 0.88, -0.78], mesh: engine.cylinder(0.028, 0.028, 0.96, 10), tex: 'metal', color: [0.10, 0.11, 0.12] }, genRoot);
+    wBox(-3.48, 1.46, 3.88, 0.44, 0.56, 0.16, 'metal', { color: [0.32, 0.36, 0.35] }); // Main breaker box on house wall
+
+    // Red 3D Gasoline Jerrycans sitting beside the generator (clickable to refuel!)
+    [[-5.05, 4.48, 0.18], [-5.28, 4.82, -0.24]].forEach(([jx, jz, jrot]) => {
+      const jc = engine.addNode({ pos: [jx, -0.06, jz], rot: [0, jrot, 0] });
+      wBox(0, 0.22, 0, 0.26, 0.42, 0.16, 'clothesFabric', { color: [0.78, 0.13, 0.11], parent: jc, interactable: genInteract });
+      wBox(0, 0.46, 0, 0.18, 0.04, 0.04, 'clothesFabric', { color: [0.78, 0.13, 0.11], parent: jc }); // carry handle
+      engine.addNode({ pos: [0.07, 0.46, 0], rot: [0, 0, -0.35], mesh: engine.cylinder(0.018, 0.024, 0.08, 10), tex: 'brassPolished', color: [0.95, 0.82, 0.22] }, jc);
+    });
+
+    engine.addCollider(-4.72, -3.18, 4.10, 5.18, { minY: 0, maxY: 1.2, active: true });
+
+    // --- LIVE DYNAMIC 3D FUEL GAUGE CONTROL PANEL (Canvas-to-WebGL Texture updated in real time!) ---
+    const panelGl = engine.gl;
+    const panelTex = panelGl.createTexture();
+    panelGl.bindTexture(panelGl.TEXTURE_2D, panelTex);
+    panelGl.texParameteri(panelGl.TEXTURE_2D, panelGl.TEXTURE_MIN_FILTER, panelGl.LINEAR);
+    panelGl.texParameteri(panelGl.TEXTURE_2D, panelGl.TEXTURE_MAG_FILTER, panelGl.LINEAR);
+    panelGl.texParameteri(panelGl.TEXTURE_2D, panelGl.TEXTURE_WRAP_S, panelGl.CLAMP_TO_EDGE);
+    panelGl.texParameteri(panelGl.TEXTURE_2D, panelGl.TEXTURE_WRAP_T, panelGl.CLAMP_TO_EDGE);
+    engine.textures.generatorPanel = panelTex;
+
+    const pCanvas = (typeof document !== 'undefined' && document.createElement) ? document.createElement('canvas') : null;
+    if (pCanvas) { pCanvas.width = 256; pCanvas.height = 256; }
+    const pCtx = pCanvas && pCanvas.getContext ? pCanvas.getContext('2d') : null;
+    let lastDrawnFuel = -999;
+
+    function redrawFuelPanel(force = false) {
+      const rounded = Math.round(state.fuel);
+      if (!force && rounded === lastDrawnFuel) return;
+      lastDrawnFuel = rounded;
+      if (!pCtx || !pCanvas) return;
+
+      const w = 256, h = 256;
+      const pct = Math.max(0, Math.min(100, state.fuel));
+      const isOff = pct <= 0.1;
+      const isLow = pct > 0.1 && pct <= 22;
+      const accent = isOff ? '#ff3b30' : (isLow ? '#ffaa2b' : '#45f59c');
+
+      pCtx.fillStyle = '#09110e';
+      pCtx.fillRect(0, 0, w, h);
+      pCtx.strokeStyle = accent;
+      pCtx.lineWidth = 6;
+      pCtx.strokeRect(6, 6, w - 12, h - 12);
+
+      // Header
+      pCtx.fillStyle = '#d6f5e6';
+      pCtx.font = 'bold 16px monospace';
+      pCtx.fillText('MOTOR GERADOR', 52, 32);
+      pCtx.fillStyle = accent;
+      pCtx.font = 'bold 13px monospace';
+      pCtx.fillText(isOff ? 'SEM ENERGIA!' : (isLow ? 'GASOLINA BAIXA!' : 'ENERGIA ATIVA'), isOff ? 74 : 64, 52);
+
+      // Analog semicircular fuel dial + rotating needle
+      const cx = w * 0.5, cy = 128, r = 56;
+      pCtx.strokeStyle = '#253a32';
+      pCtx.lineWidth = 10;
+      pCtx.beginPath();
+      pCtx.arc(cx, cy, r, Math.PI, Math.PI * 2);
+      pCtx.stroke();
+
+      // Colored active arc
+      pCtx.strokeStyle = accent;
+      pCtx.lineWidth = 10;
+      pCtx.beginPath();
+      pCtx.arc(cx, cy, r, Math.PI, Math.PI + (pct / 100) * Math.PI);
+      pCtx.stroke();
+
+      // E / F labels
+      pCtx.fillStyle = '#ff5247'; pCtx.font = 'bold 14px monospace'; pCtx.fillText('E', cx - r - 18, cy + 4);
+      pCtx.fillStyle = '#45f59c'; pCtx.fillText('F', cx + r + 8, cy + 4);
+
+      // Needle
+      const ang = Math.PI + (pct / 100) * Math.PI;
+      pCtx.strokeStyle = '#ffffff';
+      pCtx.lineWidth = 3.5;
+      pCtx.beginPath();
+      pCtx.moveTo(cx, cy);
+      pCtx.lineTo(cx + Math.cos(ang) * (r - 6), cy + Math.sin(ang) * (r - 6));
+      pCtx.stroke();
+      pCtx.fillStyle = accent;
+      pCtx.beginPath(); pCtx.arc(cx, cy, 7, 0, Math.PI * 2); pCtx.fill();
+
+      // Big crisp digital percentage readout
+      pCtx.fillStyle = accent;
+      pCtx.font = 'bold 34px monospace';
+      const txt = `${rounded}%`;
+      pCtx.fillText(txt, cx - (txt.length * 10), 174);
+
+      // Segmented bar at bottom
+      const segs = 10;
+      const litSegs = Math.ceil((pct / 100) * segs);
+      for (let i = 0; i < segs; i++) {
+        pCtx.fillStyle = i < litSegs ? accent : '#1a2722';
+        pCtx.fillRect(24 + i * 21, 196, 17, 22);
+      }
+
+      pCtx.fillStyle = '#8ec2ad';
+      pCtx.font = '11px monospace';
+      pCtx.fillText('[E] ABASTECER GASOLINA', 48, 238);
+
+      panelGl.bindTexture(panelGl.TEXTURE_2D, panelTex);
+      panelGl.texImage2D(panelGl.TEXTURE_2D, 0, panelGl.RGBA, panelGl.RGBA, panelGl.UNSIGNED_BYTE, pCanvas);
+    }
+
+    // 3D Control Cabinet + Live Screen + Top Status Beacon Light mounted right beside Generator on wall z = 3.86!
+    wBox(-2.68, 1.48, 3.88, 0.72, 0.76, 0.14, 'metal', { color: [0.22, 0.26, 0.25] });
+    wBox(-2.68, 1.48, 3.96, 0.60, 0.60, 0.02, 'generatorPanel', {
       stretchUV: true,
-      interactable: {
-        getLabel: () => 'Vasculhar Janela / Balcão da Guarita',
-        onInteract: () => {
-          markFound('guarita', 'Guarita do HGP');
-          callbacks.onShowNote && callbacks.onShowNote(
-            'GUARITA DA PORTARIA (HGP)',
-            'Sobre o balcão há um Livro de Ocorrências aberto na última página:\n“02:14 — Portão III lacrado. Ninguém sai, ninguém entra.\n02:40 — O vigia abandonou o posto após ouvir batidas no vidro.”'
-          );
-        }
-      }
+      emissive: 0.85,
+      interactable: genInteract
     });
-    box(3.32, 1.55, -6.0, 0.05, 0.95, 1.2, 'windowGlowGreen', { emissive: 0.7, stretchUV: true });
-    // Security wall lamp on Guarita
-    box(3.35, 2.45, -5.0, 0.18, 0.12, 0.18, 'lampGlow', { emissive: 0.95 });
-    engine.addLight([3.5, 2.4, -4.6], [0.55, 1.0, 0.75], 9.0, true);
-
-    // Plastic Chair + Guy sitting by the gate (1.png / 2.png homage!)
-    box(3.8, 0.25, -5.2, 0.5, 0.5, 0.5, 'whitePorcelain', { color: [0.45, 0.58, 0.5], collide: true });
-    box(3.8, 0.65, -5.44, 0.5, 0.55, 0.08, 'whitePorcelain', { color: [0.45, 0.58, 0.5] });
-    // Figure sitting on chair
-    box(3.8, 0.85, -5.2, 0.42, 0.58, 0.32, 'pillow', {
-      color: [0.65, 0.78, 0.7],
-      interactable: {
-        getLabel: () => 'Conversar com o Homem na Cadeira (Portão do HGP)',
-        onInteract: () => callbacks.onTalkGateGuy && callbacks.onTalkGateGuy()
-      }
+    const beaconBulb = engine.addNode({
+      pos: [-2.68, 1.92, 3.89],
+      mesh: engine.cylinder(0.045, 0.052, 0.10, 14),
+      tex: 'lampGlow',
+      color: [0.30, 1.0, 0.58],
+      emissive: 0.95
     });
-    box(3.8, 1.28, -5.2, 0.24, 0.26, 0.24, 'pillow', { color: [0.58, 0.72, 0.64] }); // head + cap
+    const beaconLight = engine.addLight([-2.68, 1.95, 4.18], [0.25, 0.95, 0.55], 3.2, true);
+    redrawFuelPanel(true);
 
-    // Searchable Hospital Bin & Warning Stand
-    box(0.15, 0.42, -6.4, 0.58, 0.84, 0.58, 'metal', {
-      collide: true,
-      interactable: {
-        getLabel: () => 'Vasculhar Lixeira ao lado da Guarita',
-        onInteract: () => {
-          markFound('lixeira', 'Lixeira da portaria');
-          callbacks.onShowNote && callbacks.onShowNote(
-            'LIXEIRA DA PORTARIA',
-            'Luvas descartáveis, máscaras rasgadas e uma pulseira de triagem amarela com o código “PORTE-III-09”.'
-          );
-        }
-      }
-    });
-
-    box(5.3, 0.55, -6.4, 0.68, 1.1, 0.08, 'warningSign', {
-      stretchUV: true,
-      collide: true,
-      interactable: {
-        getLabel: () => 'Ler Cavalete de Interdição',
-        onInteract: () => callbacks.onShowNote && callbacks.onShowNote(
-          'CAVALETE DE INTERDIÇÃO',
-          '“ÁREA INTERDITADA — HOSPITAL GERAL DE PACUJÁ (PORTE III).\nProibida a aproximação sem autorização.”'
-        )
-      }
-    });
-
-    // Main HGP Hospital Building behind the fence (x = 7.6, z = -14.2)
-    box(7.6, 3.8, -14.5, 14.8, 7.6, 6.2, 'concrete', { color: [0.42, 0.48, 0.44] });
-    // Glowing "+ HGP HOSPITAL GERAL DE PACUJA PORTE III" Sign on upper facade!
-    box(7.6, 5.75, -11.35, 8.8, 3.5, 0.12, 'hgpSign', { emissive: 0.9, stretchUV: true });
-
-    // Entrance Canopy (Marquise) + Pillars + Glowing Green Lights underneath
-    box(7.6, 3.1, -9.9, 6.6, 0.28, 3.0, 'concrete');
-    box(4.6, 1.55, -8.8, 0.38, 3.1, 0.38, 'concrete');
-    box(10.6, 1.55, -8.8, 0.38, 3.1, 0.38, 'concrete');
-    for (let lx = 5.4; lx <= 9.8; lx += 1.1) {
-      box(lx, 2.94, -9.6, 0.65, 0.05, 0.4, 'lampGlow', { emissive: 0.95 });
+    // =========================================================================
+    // 4. 3D RIGGED SKELETAL PORCH VISITOR (uses CharacterFactory!)
+    // =========================================================================
+    let visitorChar = null;
+    let porchVisitor = null;
+    if (global.CharacterFactory) {
+      visitorChar = global.CharacterFactory.createCharacter(engine, 'rafael', {
+        pos: [0, -0.02, 6.72],
+        rot: [0, 0, 0], // faces -Z toward the house front door!
+        visible: false
+      });
+      porchVisitor = visitorChar.root;
+    } else {
+      porchVisitor = engine.addNode({ pos: [0, 0, 6.72], visible: false });
     }
-    engine.addLight([7.6, 2.7, -9.6], [0.45, 1.0, 0.72], 14.0, true);
+    state.porchVisitor = porchVisitor;
 
-    // Reception Glass Doors inside HGP
-    box(7.6, 1.4, -11.32, 4.4, 2.7, 0.08, 'windowGlowGreen', { emissive: 0.75, stretchUV: true });
+    function applyPowerState(on) {
+      for (const cl of state.corridorLights) {
+        cl.light.enabled = on;
+        cl.bulb.emissive = on ? cl.baseEmissive : 0.0;
+      }
+      if (on) {
+        beaconBulb.color = [0.30, 1.0, 0.58];
+        beaconLight.color = [0.25, 0.95, 0.55];
+      } else {
+        beaconBulb.color = [1.0, 0.20, 0.18];
+        beaconLight.color = [0.95, 0.16, 0.14];
+      }
+    }
 
-    // 2nd Floor Glowing Hospital Windows (Right & Left wings)
-    box(13.2, 4.9, -11.34, 1.3, 1.05, 0.08, 'windowGlowGreen', { emissive: 0.85, stretchUV: true });
-    box(14.7, 4.9, -11.34, 0.9, 1.05, 0.08, 'windowGlowGreen', { emissive: 0.85, stretchUV: true });
-    box(1.8,  4.9, -11.34, 1.6, 0.9,  0.08, 'windowGlowGreen', { emissive: 0.7,  stretchUV: true });
-
-    // Radio Tower behind Hospital with 2 green beacon lights
-    box(11.6, 9.2, -16.8, 0.25, 6.2, 0.25, 'metal');
-    box(11.6, 12.2, -16.8, 0.2, 0.2, 0.2, 'lampGlow', { emissive: 1.0 });
-    box(11.6, 11.4, -16.8, 0.2, 0.2, 0.2, 'lampGlow', { emissive: 1.0 });
-
-    // Animation updater for Cena 2 (flickering streetlight)
-    let poleTimer = 0;
+    // Updater: Fuel Drain, Engine Vibration/Flywheel, Power Outage Trigger, Live Gauge & Rigged Visitor Animation
+    let timeAcc = 0;
     function update(dt) {
-      poleTimer += dt;
-      const cycle = poleTimer % 4.2;
-      let level = 1.0;
-      if (cycle > 1.80 && cycle < 1.92) level = 0.0;
-      else if (cycle > 2.02 && cycle < 2.12) level = 0.15;
-      else if (cycle > 2.20 && cycle < 2.34) level = 0.0;
-      else if (cycle > 3.15 && cycle < 3.45) {
-        level = Math.sin(poleTimer * 48) > 0 ? 0.85 : 0.05;
+      timeAcc += dt;
+
+      if (state.powerOn && state.fuel > 0) {
+        state.fuel = Math.max(0, state.fuel - state.fuelDrainRate * dt);
+        redrawFuelPanel(false);
+
+        // Low fuel warnings
+        if (!state.lowFuelWarned && state.fuel <= 22 && state.fuel > 10) {
+          state.lowFuelWarned = true;
+          callbacks.onSubtitle && callbacks.onSubtitle('⚠ Gasolina do motor gerador abaixo de 22%! Vá ao corredor externo abastecer.');
+        }
+        if (!state.critFuelWarned && state.fuel <= 8 && state.fuel > 0) {
+          state.critFuelWarned = true;
+          callbacks.onSubtitle && callbacks.onSubtitle('🚨 CRÍTICO: Motor quase sem gasolina! A energia da casa vai cair!');
+        }
+
+        // Physical engine flywheel spin & realistic vibration chug (sputters below 12%)
+        const sputter = state.fuel < 12 ? (0.45 + 0.55 * Math.abs(Math.sin(timeAcc * 14))) : 1.0;
+        genFlywheel.rot[0] += dt * 16.0 * sputter;
+        genVibeRoot.pos[1] = Math.sin(timeAcc * 58) * 0.0045 * sputter;
+        genVibeRoot.pos[0] = Math.cos(timeAcc * 47) * 0.0025 * sputter;
+
+        // Beacon pulse amber when low fuel
+        if (state.fuel <= 22) {
+          const pulse = 0.55 + 0.45 * Math.sin(timeAcc * 8);
+          beaconBulb.color = [1.0, 0.65, 0.15];
+          beaconBulb.emissive = pulse;
+          beaconLight.color = [0.95, 0.58, 0.12];
+        } else {
+          beaconBulb.color = [0.30, 1.0, 0.58];
+          beaconBulb.emissive = 0.95;
+          beaconLight.color = [0.25, 0.95, 0.55];
+        }
+
+        // Distance-attenuated continuous generator engine sound
+        if (global.SoundEngine.setGeneratorSound) {
+          const d = Math.hypot(engine.player.x - (-3.95), engine.player.z - 4.65);
+          const vol = Math.max(0.025, 0.28 * Math.max(0, 1 - d / 16.5)) * sputter;
+          global.SoundEngine.setGeneratorSound(true, vol);
+        }
+
+        // BLACKOUT! Gasoline just hit 0%!
+        if (state.fuel <= 0) {
+          state.fuel = 0;
+          state.powerOn = false;
+          genVibeRoot.pos[0] = 0;
+          genVibeRoot.pos[1] = 0;
+          applyPowerState(false);
+          redrawFuelPanel(true);
+          if (global.SoundEngine.setGeneratorSound) global.SoundEngine.setGeneratorSound(false);
+          if (global.SoundEngine.playPowerOutage) global.SoundEngine.playPowerOutage();
+          callbacks.onPowerChange && callbacks.onPowerChange(false);
+          callbacks.onSubtitle && callbacks.onSubtitle('⚡ A GASOLINA ACABOU! A energia da casa caiu! Saia pelo corredor externo e abasteça o motor gerador!');
+        }
+      } else {
+        // Power is OUT: eerie pulsing red emergency LED on panel
+        const redPulse = 0.45 + 0.55 * Math.abs(Math.sin(timeAcc * 3.5));
+        beaconBulb.color = [1.0, 0.18, 0.15];
+        beaconBulb.emissive = redPulse;
+        beaconLight.range = 2.6 * redPulse;
       }
-      poleLight.enabled = level > 0.08;
-      poleLight.range = 16.5 * level;
-      poleBulb.emissive = 0.95 * level;
-      poleBulb.color = level > 0.08 ? [1, 1, 1] : [0.18, 0.22, 0.20];
+
+      // Live skeletal idle animation on Porch Visitor when present!
+      if (visitorChar && porchVisitor.visible) {
+        visitorChar.update(dt, { mode: 'idle', npcIdle: true });
+      }
     }
 
-    return { state, update };
+    return { state, update, refuelGenerator };
   }
 
   global.ExteriorBuilder = { buildCena2 };

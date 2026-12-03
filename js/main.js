@@ -25,6 +25,8 @@
   const btnMap = document.getElementById('btn-map');
   const btnInventory = document.getElementById('btn-inventory');
   const invBadgeCountEl = document.getElementById('inv-badge-count');
+  const btnCharacter = document.getElementById('btn-character');
+  const btnCharText = document.getElementById('btn-char-text');
   const btnSound = document.getElementById('btn-sound');
   const btnLock = document.getElementById('btn-lock');
 
@@ -32,6 +34,8 @@
   const healthValEl = document.getElementById('health-val');
   const hungerFillEl = document.getElementById('hunger-fill');
   const hungerValEl = document.getElementById('hunger-val');
+  const fuelFillEl = document.getElementById('fuel-fill');
+  const fuelValEl = document.getElementById('fuel-val');
 
   const inventoryPanel = document.getElementById('inventory-panel');
   const invPotinhoCountEl = document.getElementById('inv-potinho-count');
@@ -136,11 +140,11 @@
     if (e.target === modalOverlay) closeModal();
   });
 
-  let activeScene = 'house'; // 'house' | 'cena2'
+  let activeScene = 'house'; // Dynamically tracks 'house' vs 'cena2' (exterior) in ONE unified seamless 3D world!
 
-  // Build World 1: House Interior
-  const houseWorld = engine.createWorld({ fogNight: 0.068, fogDay: 0.042, ambientBoost: 0 });
-  engine.useWorld(houseWorld);
+  // Build ONE Unified Continuous 3D World (House Interior + Seamless Exterior Porch, Car & HGP — ZERO Teleport!)
+  const unifiedWorld = engine.createWorld({ fogNight: 0.065, fogDay: 0.040, ambientBoost: 0 });
+  engine.useWorld(unifiedWorld);
   const house = window.HouseBuilder.buildHouse(engine, {
     onSubtitle: (msg) => showSubtitle(msg),
     onShowNote: (title, text) => {
@@ -177,16 +181,13 @@
       showSubtitle('Você subiu de volta para o corredor principal.');
     },
     onPeephole: () => enterPeephole3D(),
-    onExitFrontDoor: () => enterCena2(),
     onWindowPeek: (cfg) => openWindowPeekModal(cfg),
     onTVInteract: () => openTVModal(),
     onMirror: () => openMirrorModal(),
     onPhone: () => openPhoneModal()
   });
 
-  // Build World 2: Cena 2 Exterior (Estrada, Muro, Carro HB20, Morro & HGP)
-  const exteriorWorld = engine.createWorld({ fogNight: 0.021, fogDay: 0.014, ambientBoost: 0.035 });
-  engine.useWorld(exteriorWorld);
+  // Build Exterior (Enclosed Perimeter Service Corridor, 3D Power Generator & Live Fuel Gauge Panel)
   const exterior = window.ExteriorBuilder.buildCena2(engine, {
     onSubtitle: (msg) => showSubtitle(msg),
     onShowNote: (title, text) => {
@@ -197,63 +198,38 @@
         choices: [{ label: 'Guardar / Fechar', onClick: closeModal }]
       });
     },
-    onReturnHouse: () => enterHouse(),
     isHouseLocked: () => house.state.frontDoorLocked,
-    onTalkGateGuy: () => openGateGuyModal()
+    onPowerChange: (on) => house.setPowerEnabled(on)
   });
 
-  // Start inside the House
-  engine.useWorld(houseWorld);
+  // Character Model Selector (cycles through all 4 rigged 15-bone multiplayer-ready 3D models live!)
+  let currentCharIdx = 0;
+  if (btnCharacter && window.CharacterFactory) {
+    btnCharacter.addEventListener('click', () => {
+      Sound.unlock();
+      Sound.playSwitchClick();
+      const list = window.CharacterFactory.PRESETS;
+      currentCharIdx = (currentCharIdx + 1) % list.length;
+      const preset = list[currentCharIdx];
+      if (house.setCharacterPreset) house.setCharacterPreset(preset.id);
+      if (btnCharText) btnCharText.textContent = preset.name.split(' ')[0];
+      showSubtitle(`👤 Personagem 3D alterado para: ${preset.name}. Olhe no espelho do banheiro para ver o modelo!`);
+    });
+  }
 
   let peepholeActive = false;
   let savedPeepholeCam = null;
 
-  function enterCena2() {
-    closeModal();
-    if (peepholeActive) {
-      peepholeActive = false;
-      peepholeOverlay.classList.add('hidden');
+  function isPlayerOutside(px, py, pz) {
+    if (py < -1.5) return false; // Basement
+    // Inside real rooms check
+    for (const r of house.state.rooms) {
+      if (r.id === 'basement') continue;
+      if (px >= r.x1 - 0.12 && px <= r.x2 + 0.12 && pz >= r.z1 - 0.12 && pz <= r.z2 + 0.12) {
+        return false;
+      }
     }
-    house.state.frontDoor.open = false;
-    house.state.frontDoor.targetAngle = 0;
-    house.state.frontDoor.angle = 0;
-    activeScene = 'cena2';
-    engine.useWorld(exteriorWorld);
-    engine.player.x = 0;
-    engine.player.y = 0;
-    engine.player.z = 12.2;
-    engine.player.yaw = 0;
-    engine.player.pitch = -0.04;
-    if (exterior.state.porchVisitor) {
-      exterior.state.porchVisitor.visible = false;
-    }
-    Sound.playDoorCreak(true);
-    setTimeout(() => Sound.playFootstep('concrete'), 220);
-    rebuildRoomPills();
-    showSubtitle('Você saiu da casa para o pátio (Cena 2). Explore e vasculhe o carro, o muro, o poste e o HGP!');
-  }
-
-  function enterHouse() {
-    closeModal();
-    if (house.state.frontDoorLocked) {
-      Sound.playLockedRattle();
-      showSubtitle('🔒 Trancada por dentro! Não é possível abrir pelo lado de fora.');
-      return;
-    }
-    if (peepholeActive) {
-      peepholeActive = false;
-      peepholeOverlay.classList.add('hidden');
-    }
-    activeScene = 'house';
-    engine.useWorld(houseWorld);
-    engine.player.x = 0;
-    engine.player.y = 0;
-    engine.player.z = 3.6;
-    engine.player.yaw = 0;
-    engine.player.pitch = -0.04;
-    Sound.playDoorCreak(false);
-    rebuildRoomPills();
-    showSubtitle('Você entrou de volta na casa e fechou a porta.');
+    return true;
   }
 
   function openGateGuyModal() {
@@ -314,7 +290,7 @@
       });
     }
 
-    addBtn('🚪 Sair da casa', () => {
+    addBtn('🚪 Abrir Porta da Frente', () => {
       if (!engine.isNight) {
         Sound.playLockedRattle();
         showSubtitle('☀ Não pode abrir a porta principal durante o dia!');
@@ -325,7 +301,14 @@
         showSubtitle('🔒 A porta está trancada por dentro! Afaste-se e destranque o ferrolho primeiro.');
         return;
       }
-      enterCena2();
+      exitPeephole3D();
+      if (!house.state.frontDoor.open) {
+        house.state.frontDoor.open = true;
+        house.state.frontDoor.targetAngle = house.state.frontDoor.swingSign * 1.48;
+        house.state.frontDoor.handleDip = 1.0;
+        Sound.playDoorCreak(true, 'heavy');
+      }
+      showSubtitle('Você abriu a Porta da Frente. Caminhe para fora normalmente!');
     });
     addBtn('✕ Afastar [E / ESC]', () => exitPeephole3D());
   }
@@ -344,14 +327,14 @@
       };
     }
     peepholeActive = true;
-    engine.useWorld(exteriorWorld);
     if (exterior.state.porchVisitor) {
       exterior.state.porchVisitor.visible = visitorAtDoor;
     }
+    // Position eye right outside the closed front door looking +Z out onto the real porch & yard!
     engine.player.x = 0;
-    engine.player.y = 0.08;
-    engine.player.z = 15.15;
-    engine.player.yaw = 0;
+    engine.player.y = 0.04;
+    engine.player.z = 5.42;
+    engine.player.yaw = Math.PI;
     engine.player.pitch = -0.04;
     peepholeOverlay.classList.remove('hidden');
     renderPeepholeOverlay();
@@ -361,7 +344,6 @@
     if (!peepholeActive) return;
     peepholeActive = false;
     peepholeOverlay.classList.add('hidden');
-    engine.useWorld(houseWorld);
     if (savedPeepholeCam) {
       engine.player.x = savedPeepholeCam.x;
       engine.player.y = savedPeepholeCam.y;
@@ -681,7 +663,7 @@
       lastMouseX = e.clientX;
       lastMouseY = e.clientY;
       if (peepholeActive) {
-        engine.player.yaw = clamp(engine.player.yaw - dx * 0.0032, -0.58, 0.58);
+        engine.player.yaw = clamp(engine.player.yaw - dx * 0.0032, Math.PI - 0.58, Math.PI + 0.58);
         engine.player.pitch = clamp(engine.player.pitch - dy * 0.0028, -0.45, 0.35);
       } else {
         engine.player.yaw -= dx * 0.0042;
@@ -794,10 +776,15 @@
       const backBtn = document.createElement('button');
       backBtn.className = 'room-pill';
       backBtn.style.flex = '1 1 100%';
-      backBtn.textContent = '🚪 Voltar para Dentro da Casa';
+      backBtn.textContent = '🏠 Ir para o Corredor';
       backBtn.addEventListener('click', () => {
         Sound.unlock();
-        enterHouse();
+        engine.player.x = 0;
+        engine.player.y = 0;
+        engine.player.z = 3.2;
+        engine.player.yaw = 0;
+        engine.player.pitch = -0.04;
+        showSubtitle('Movido para: Corredor Principal.');
       });
       roomPillsEl.appendChild(backBtn);
     }
@@ -811,31 +798,33 @@
     ctx.clearRect(0, 0, w, h);
 
     if (activeScene === 'cena2') {
-      // Exterior Cena 2 map: X in [-16, 15], Z in [-16, 16]
-      const scale = 6.8;
-      const ox = w * 0.5;
-      const oz = 135;
+      // Enclosed Perimeter Corridor + House + Generator Map: X in [-10.2, 9.8], Z in [-13.0, 9.6]
+      const scale = 10.6;
+      const ox = w * 0.52;
+      const oz = 152;
       const tx = (x) => ox + x * scale;
       const tz = (z) => oz + z * scale;
 
-      // Dirt path & clearing
-      ctx.fillStyle = 'rgba(46, 68, 52, 0.45)';
-      ctx.fillRect(tx(-1.1), tz(-2.0), 2.2 * scale, 16.5 * scale);
-      ctx.fillRect(tx(-4.5), tz(-7.2), 13.5 * scale, 7.2 * scale);
+      // Enclosed Concrete Service Corridor perimeter
+      ctx.fillStyle = 'rgba(42, 62, 50, 0.45)';
+      ctx.fillRect(tx(-9.6), tz(-12.4), 18.6 * scale, 21.3 * scale);
+      ctx.strokeStyle = 'rgba(110, 185, 145, 0.55)';
+      ctx.lineWidth = 1.4;
+      ctx.strokeRect(tx(-9.6), tz(-12.4), 18.6 * scale, 21.3 * scale);
 
-      // HGP Building & Guarita
-      ctx.fillStyle = 'rgba(62, 224, 143, 0.25)';
-      ctx.fillRect(tx(0.2), tz(-17.5), 14.8 * scale, 6.2 * scale);
-      ctx.strokeStyle = '#3ee08f';
-      ctx.strokeRect(tx(0.2), tz(-17.5), 14.8 * scale, 6.2 * scale);
+      // House interior rooms inside corridor
+      for (const r of house.state.rooms) {
+        if (r.id === 'basement') continue;
+        ctx.fillStyle = 'rgba(12, 26, 20, 0.85)';
+        ctx.fillRect(tx(r.x1), tz(r.z1), (r.x2 - r.x1) * scale, (r.z2 - r.z1) * scale);
+        ctx.strokeStyle = 'rgba(74, 214, 152, 0.45)';
+        ctx.strokeRect(tx(r.x1), tz(r.z1), (r.x2 - r.x1) * scale, (r.z2 - r.z1) * scale);
+      }
 
-      // Car HB20
-      ctx.fillStyle = '#7fffe0';
-      ctx.fillRect(tx(1.6), tz(4.4), 1.8 * scale, 3.2 * scale);
-
-      // Graffiti wall
-      ctx.fillStyle = '#e9a84a';
-      ctx.fillRect(tx(-4.4), tz(6.8), 0.6 * scale, 2.8 * scale);
+      // Power Generator Engine marker (pulses amber/red when fuel is low/out!)
+      const genColor = !exterior.state.powerOn ? '#ff3b30' : (exterior.state.fuel <= 22 ? '#ffaa2b' : '#45f59c');
+      ctx.fillStyle = genColor;
+      ctx.fillRect(tx(-4.65), tz(4.15), 1.4 * scale, 1.0 * scale);
 
       // Player dot & look cone
       const px = tx(engine.player.x);
@@ -958,7 +947,6 @@
           vitals.starveTimer = 0;
           vitals.health = Math.max(0, vitals.health - 1);
           if (vitals.health === 0) {
-            if (activeScene === 'cena2') enterHouse();
             engine.player.x = 0; engine.player.y = 0; engine.player.z = -6.2; engine.player.yaw = 0;
             vitals.health = 3;
             vitals.hunger = 55;
@@ -976,17 +964,36 @@
       }
     }
 
-    // Direct walk-out through open Front Door (no peephole required!)
-    if (activeScene === 'house' && !peepholeActive && house.state.frontDoor &&
-        house.state.frontDoor.open && !house.state.frontDoorLocked && engine.player.z >= 5.26) {
-      enterCena2();
+    // Seamless interior <-> exterior atmosphere & UI detection (NO teleporting!)
+    const nowOutside = peepholeActive || isPlayerOutside(engine.player.x, engine.player.y, engine.player.z);
+    const nextScene = nowOutside ? 'cena2' : 'house';
+    if (!peepholeActive && nextScene !== activeScene) {
+      activeScene = nextScene;
+      rebuildRoomPills();
+    }
+    const targetFogNight = (nowOutside || (house.state.frontDoor && house.state.frontDoor.open && engine.player.z > 2.2)) ? 0.021 : 0.065;
+    const targetFogDay = nowOutside ? 0.014 : 0.040;
+    const targetAmbient = nowOutside ? 0.036 : 0.0;
+    engine.worldMeta.fogNight += (targetFogNight - engine.worldMeta.fogNight) * Math.min(1, dt * 3.5);
+    engine.worldMeta.fogDay += (targetFogDay - engine.worldMeta.fogDay) * Math.min(1, dt * 3.5);
+    engine.worldMeta.ambientBoost += (targetAmbient - engine.worldMeta.ambientBoost) * Math.min(1, dt * 3.5);
+
+    // Pause indoor continuous appliances automatically when walking far out, and respect house power state!
+    const farOutside = engine.player.z > 7.5 || engine.player.x < -8.0 || engine.player.x > 7.5 || engine.player.z < -10.8;
+    if (house.state.fridgeOpen) Sound.setFreezerMotor(house.state.powerOn && !farOutside);
+    if (house.state.showerOn) Sound.setShowerWater(!farOutside);
+    if (house.state.sinkOn) Sound.setSinkWater(!farOutside);
+
+    // Update HUD Fuel Gauge bar live
+    if (fuelFillEl && fuelValEl) {
+      const fp = Math.max(0, Math.min(100, Math.round(exterior.state.fuel)));
+      fuelFillEl.style.width = `${fp}%`;
+      fuelFillEl.classList.toggle('low', fp <= 22);
+      fuelValEl.textContent = exterior.state.powerOn ? `${fp}%` : 'OFF';
     }
 
-    if (activeScene === 'cena2' || peepholeActive) {
-      exterior.update(dt);
-    } else {
-      house.update(dt);
-    }
+    house.update(dt);
+    exterior.update(dt);
     engine.render();
 
     // Update raycast interaction prompt

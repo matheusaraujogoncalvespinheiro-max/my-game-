@@ -40,6 +40,9 @@
         <button id="btn-inventory" class="hud-btn active" title="Mostrar/ocultar inventário (Tecla I)">
           🎒 Inventário [I] (<span id="inv-badge-count">0</span>)
         </button>
+        <button id="btn-character" class="hud-btn" title="Trocar modelo de personagem 3D (pronto para online)">
+          👤 <span id="btn-char-text">Lucas</span>
+        </button>
         <button id="btn-sound" class="hud-btn" title="Ativar/silenciar áudio">
           🔊 Som
         </button>
@@ -62,6 +65,13 @@
           <div class="hunger-fill" id="hunger-fill" style="width: 65%"></div>
         </div>
         <span class="vital-num" id="hunger-val">65%</span>
+      </div>
+      <div class="vital-row">
+        <span class="vital-label">⛽ MOTOR</span>
+        <div class="hunger-track">
+          <div class="hunger-fill" id="fuel-fill" style="width: 78%"></div>
+        </div>
+        <span class="vital-num" id="fuel-val">78%</span>
       </div>
     </div>
 
@@ -151,6 +161,7 @@
   <script src="js/audio.js"></script>
   <script src="js/textures.js"></script>
   <script src="js/engine.js"></script>
+  <script src="js/characters.js"></script>
   <script src="js/car_model.js"></script>
   <script src="js/potinho_model.js"></script>
   <script src="js/window_videos.js"></script>
