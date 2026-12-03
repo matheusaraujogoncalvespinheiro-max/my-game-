@@ -43,21 +43,9 @@ html, body {
   cursor: grabbing;
 }
 
-/* Analog horror CRT scanlines & dark vignette */
+/* CRT overlay disabled for clean crisp player vision */
 .crt-overlay {
-  pointer-events: none;
-  position: fixed;
-  inset: 0;
-  z-index: 5;
-  background:
-    repeating-linear-gradient(
-      to bottom,
-      rgba(0, 0, 0, 0) 0px,
-      rgba(0, 0, 0, 0) 2px,
-      rgba(0, 12, 8, 0.18) 3px,
-      rgba(0, 0, 0, 0.22) 4px
-    );
-  opacity: 0.65;
+  display: none;
 }
 
 .vignette-overlay {
@@ -170,10 +158,22 @@ html, body {
 }
 
 .crosshair.hovering {
-  transform: scale(1.65);
+  transform: scale(1.25);
   border-color: var(--glow-cyan);
-  background: rgba(127, 255, 224, 0.55);
-  box-shadow: 0 0 10px var(--glow-cyan);
+  background: rgba(127, 255, 224, 0.35);
+}
+
+.can-badge {
+  flex: 1;
+  text-align: right;
+  font-size: 11px;
+  color: #8ab8a4;
+}
+.can-badge.filled {
+  color: #45f59c;
+}
+.can-badge.empty {
+  color: #ffaa2b;
 }
 
 /* Contextual Prompt */
@@ -505,7 +505,7 @@ html, body {
   top: 54px;
   left: 14px;
   z-index: 20;
-  width: 248px;
+  width: 268px;
   background: var(--panel-bg);
   border: 1px solid var(--border-teal);
   border-radius: 4px;
@@ -524,7 +524,8 @@ html, body {
 }
 
 .vital-label {
-  width: 56px;
+  width: 68px;
+  flex-shrink: 0;
   color: #bdebd6;
   font-weight: bold;
 }
@@ -565,6 +566,14 @@ html, body {
 }
 
 .hunger-fill.low {
+  background: linear-gradient(90deg, #e25555, #e9a84a);
+}
+
+#thirst-fill {
+  background: linear-gradient(90deg, #2d8ae8, #6de2ff);
+}
+
+#thirst-fill.low {
   background: linear-gradient(90deg, #e25555, #e9a84a);
 }
 
@@ -673,6 +682,64 @@ html, body {
 .inv-btn:disabled {
   opacity: 0.4;
   cursor: not-allowed;
+}
+
+.backpack-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: bold;
+}
+
+.backpack-svg {
+  color: var(--glow-cyan);
+  flex-shrink: 0;
+}
+
+.backpack-slots {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 5px;
+  margin-bottom: 7px;
+}
+
+.bp-slot {
+  height: 46px;
+  border: 1px solid rgba(74, 214, 152, 0.28);
+  border-radius: 4px;
+  background: rgba(6, 16, 11, 0.78);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  color: #82b59f;
+  position: relative;
+}
+
+.bp-slot.filled {
+  border-color: var(--glow-green);
+  background: rgba(14, 38, 25, 0.92);
+  color: #e4fff2;
+}
+
+.bp-slot-icon {
+  font-size: 16px;
+  line-height: 1.1;
+}
+
+.bp-slot-name {
+  font-size: 8.5px;
+  max-width: 52px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.backpack-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
 }
 
 .inventory-empty {

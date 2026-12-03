@@ -993,6 +993,132 @@
         rev.stop(t + 1.38);
       }
     }
+
+    // MASSIVE 5x Giant Hospital Diesel Tractor-Generator Roar (heavy low sub + piston chug + exhaust rumble!)
+    setHospitalGeneratorSound(enabled, volume = 0.65) {
+      if (this.muted || !this.ctx || !enabled || volume <= 0.004) {
+        if (this.hospGenNodes && this.ctx) {
+          const n = this.hospGenNodes;
+          this.hospGenNodes = null;
+          try {
+            const t = this.ctx.currentTime;
+            n.outGain.gain.cancelScheduledValues(t);
+            n.outGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.45);
+            [n.osc1, n.osc2, n.osc3, n.chugLfo, n.noiseSrc].forEach(s => s.stop(t + 0.48));
+            setTimeout(() => { try { n.outGain.disconnect(); } catch (_) {} }, 550);
+          } catch (_) {}
+        }
+        return;
+      }
+      if (this.hospGenNodes) {
+        try {
+          this.hospGenNodes.outGain.gain.setTargetAtTime(Math.min(0.95, volume), this.ctx.currentTime, 0.08);
+        } catch (_) {}
+        return;
+      }
+      try {
+        const t = this.ctx.currentTime;
+        const outGain = this.ctx.createGain();
+        outGain.gain.setValueAtTime(0.001, t);
+        outGain.gain.linearRampToValueAtTime(Math.min(0.95, volume), t + 0.35);
+        outGain.connect(this.master);
+
+        const lp = this.ctx.createBiquadFilter();
+        lp.type = 'lowpass';
+        lp.frequency.setValueAtTime(340, t);
+
+        const chugGain = this.ctx.createGain();
+        chugGain.gain.setValueAtTime(0.48, t);
+
+        const chugLfo = this.ctx.createOscillator();
+        chugLfo.type = 'sawtooth';
+        chugLfo.frequency.setValueAtTime(11.5, t);
+        const lfoAmp = this.ctx.createGain();
+        lfoAmp.gain.value = 0.24;
+        chugLfo.connect(lfoAmp);
+        lfoAmp.connect(chugGain.gain);
+
+        const osc1 = this.ctx.createOscillator();
+        osc1.type = 'sawtooth';
+        osc1.frequency.setValueAtTime(26.5, t);
+        const osc2 = this.ctx.createOscillator();
+        osc2.type = 'sawtooth';
+        osc2.frequency.setValueAtTime(53.0, t);
+        const osc3 = this.ctx.createOscillator();
+        osc3.type = 'triangle';
+        osc3.frequency.setValueAtTime(79.5, t);
+
+        osc1.connect(lp); osc2.connect(lp); osc3.connect(lp);
+        lp.connect(chugGain);
+        chugGain.connect(outGain);
+
+        const noiseSrc = this.ctx.createBufferSource();
+        noiseSrc.buffer = this._getLoopingPinkNoiseBuffer();
+        noiseSrc.loop = true;
+        const bp = this.ctx.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.frequency.setValueAtTime(145, t);
+        bp.Q.value = 1.1;
+        const nGain = this.ctx.createGain();
+        nGain.gain.value = 0.72;
+        noiseSrc.connect(bp); bp.connect(nGain); nGain.connect(outGain);
+
+        osc1.start(t); osc2.start(t); osc3.start(t); chugLfo.start(t); noiseSrc.start(t);
+        this.hospGenNodes = { outGain, osc1, osc2, osc3, chugLfo, noiseSrc };
+      } catch (_) {}
+    }
+
+    playDrinkWater() {
+      this.unlock();
+      if (this.muted || !this.ctx) return;
+      const t = this.ctx.currentTime;
+      [0.0, 0.16, 0.34].forEach((d, i) => {
+        const o = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        o.type = 'sine';
+        o.frequency.setValueAtTime(260 + i * 35, t + d);
+        o.frequency.exponentialRampToValueAtTime(420 + i * 25, t + d + 0.11);
+        g.gain.setValueAtTime(0.001, t + d);
+        g.gain.linearRampToValueAtTime(0.18, t + d + 0.03);
+        g.gain.exponentialRampToValueAtTime(0.001, t + d + 0.12);
+        o.connect(g); g.connect(this.master);
+        o.start(t + d); o.stop(t + d + 0.13);
+      });
+    }
+
+    playMonsterSound(kind) {
+      this.unlock();
+      if (this.muted || !this.ctx) return;
+      const t = this.ctx.currentTime;
+      if (kind === 'freeze') {
+        // Sharp hissing recoil shriek when flashlight shines in its eyes!
+        this.playNoiseBurst(0.32, 950, 3200, 0.30, 0.0);
+        return;
+      }
+      const o = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      const lp = this.ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = kind === 'notice' ? 1100 : 720;
+      o.type = 'sawtooth';
+      if (kind === 'notice' || kind === 'roar') {
+        o.frequency.setValueAtTime(160, t);
+        o.frequency.exponentialRampToValueAtTime(62, t + 0.72);
+        g.gain.setValueAtTime(0.001, t);
+        g.gain.linearRampToValueAtTime(0.32, t + 0.06);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.78);
+        o.connect(lp); lp.connect(g); g.connect(this.master);
+        o.start(t); o.stop(t + 0.80);
+        this.playNoiseBurst(0.45, 350, 1600, 0.24, 0.04);
+      } else {
+        o.frequency.setValueAtTime(115, t);
+        o.frequency.exponentialRampToValueAtTime(42, t + 0.32);
+        g.gain.setValueAtTime(0.28, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.34);
+        o.connect(lp); lp.connect(g); g.connect(this.master);
+        o.start(t); o.stop(t + 0.36);
+      }
+    }
   }
 
   global.SoundEngine = new SoundEngine();

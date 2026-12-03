@@ -1,21 +1,52 @@
-/* js/exterior.js — Enclosed Exterior Perimeter Corridor, 3D Power Generator Engine & Live Fuel Gauge Panel */
+/* js/exterior.js — Full Open Exterior (House Porch, Generator, 3D Jerrycans, Car, Streetlight, Favela & HGP) */
 (function (global) {
   'use strict';
 
   function buildCena2(engine, callbacks) {
     const state = {
-      fuel: 78.0,          // Gasoline percentage (0..100). Power cuts out immediately at 0%!
-      fuelDrainRate: 0.72, // ~0.72%/sec (~108s from 78% to 0%, easy to feel tension and refuel!)
+      energy: 5000.0,      // 5000W generator reserve per charge; 0W drain when idle!
+      maxEnergy: 5000.0,
+      fuel: 100.0,         // Derived percentage (0..100) for HUD/bar compatibility
+      currentWatts: 0.0,
+      activeLoads: [],
       powerOn: true,
+      hospitalPowerOn: false,
+      hospitalFuel: 0.0,   // 0..100 gasoline inside 5x giant Hospital Tractor Generator
+      elevatorFloor: 0,    // 0..3 -> Floor 1..4
+      elevatorTargetFloor: 0,
+      elevatorY: 0.0,
+      elevatorParts: { gear1: false, gear2: false, spring: false, wiring: false },
       lowFuelWarned: false,
       critFuelWarned: false,
+      carHeadlightsOn: true,
+      gateUnlocked: false,
+      gateOpen: false,
+      keyFound: false,
+      heldCan: { hasCan: false, fuel: 0 },
+      cameras: [],
+      hospitalMonster: null,
+      monsterState: {
+        mode: 'feed',
+        hasNoticed: false,
+        attackCooldown: 0,
+        paralyzedSoundPlayed: false,
+        soundTarget: null,
+        soundTimer: 0
+      },
       corridorLights: [],
       areas: [
-        { id: 'porch',      name: 'Varanda / Entrada',       x1: -2.4, x2: 2.4,  z1: 5.2,   z2: 8.8,  spawn: [0, 0, 6.9, Math.PI] },
-        { id: 'generator',  name: 'Corredor do Motor',       x1: -6.5, x2: -2.0, z1: 3.8,   z2: 8.8,  spawn: [-3.4, 0, 6.2, 0.2] },
-        { id: 'west_corr',  name: 'Corredor Lateral Oeste',  x1: -9.6, x2: -7.0, z1: -12.4, z2: 8.8,  spawn: [-8.4, 0, -2.0, 0] },
-        { id: 'north_corr', name: 'Corredor dos Fundos',     x1: -9.6, x2: 9.0,  z1: -12.4, z2: -9.8, spawn: [0, 0, -11.2, Math.PI * 0.5] },
-        { id: 'east_corr',  name: 'Corredor Lateral Leste',  x1: 6.4,  x2: 9.0,  z1: -12.4, z2: 8.8,  spawn: [7.8, 0, 0.5, Math.PI] }
+        { id: 'porch',      name: 'Varanda / Entrada',       x1: -2.4,  x2: 2.4,  z1: 5.2,   z2: 8.8,   spawn: [0, 0, 6.9, Math.PI] },
+        { id: 'generator',  name: 'Fundos (Motor Gerador)',  x1: -3.5,  x2: 3.5,  z1: -12.6, z2: -10.0, spawn: [0, 0, -11.95, Math.PI] },
+        { id: 'drum',       name: 'Tambor de Gasolina',      x1: -6.2,  x2: -2.6, z1: 10.2,  z2: 13.6,  spawn: [-3.0, 0, 11.4, Math.PI * 0.65] },
+        { id: 'wall',       name: 'Muro Pichado / Bola',     x1: 1.5,   x2: 8.0,  z1: 9.0,   z2: 15.2,  spawn: [2.2, 0, 10.6, -2.4] },
+        { id: 'car',        name: 'Carro Estacionado',       x1: -6.5,  x2: 1.5,  z1: 12.0,  z2: 20.5,  spawn: [-0.8, 0, 14.2, Math.PI + 0.35] },
+        { id: 'clearing',   name: 'Estrada / Poste',         x1: -18.0, x2: 18.0, z1: 9.0,   z2: 25.5,  spawn: [0, 0, 21.8, Math.PI] },
+        { id: 'guarita',    name: 'Guarita do Portão',       x1: -6.0,  x2: 3.5,  z1: 25.0,  z2: 29.0,  spawn: [-0.4, 0, 26.2, Math.PI + 0.35] },
+        { id: 'hgp_gen',    name: 'Gerador Gigante do HGP',  x1: -18.0, x2: -11.2,z1: 35.0,  z2: 46.0,  spawn: [-12.2, 0, 39.5, Math.PI * 0.5] },
+        { id: 'hgp',        name: 'Hospital Geral de Urgência', x1: -18.0, x2: 18.0, z1: 28.0, z2: 57.5, spawn: [0, 0, 27.6, Math.PI] },
+        { id: 'west_corr',  name: 'Lateral Oeste da Casa',   x1: -11.5, x2: -7.0, z1: -12.4, z2: 8.8,   spawn: [-8.4, 0, -2.0, 0] },
+        { id: 'north_corr', name: 'Corredor dos Fundos',     x1: -11.5, x2: 11.0, z1: -14.0, z2: -9.8,  spawn: [-4.5, 0, -11.4, Math.PI * 0.5] },
+        { id: 'east_corr',  name: 'Lateral Leste da Casa',   x1: 6.4,   x2: 11.5, z1: -12.4, z2: 8.8,   spawn: [7.8, 0, 0.5, Math.PI] }
       ]
     };
 
@@ -45,20 +76,54 @@
       return node;
     }
 
+    function makeSphereMesh(radius, segs = 16, rings = 12) {
+      const positions = [];
+      const normals = [];
+      const uvs = [];
+      const indices = [];
+      for (let r = 0; r <= rings; r++) {
+        const v = r / rings;
+        const phi = v * Math.PI;
+        const sinP = Math.sin(phi);
+        const cosP = Math.cos(phi);
+        for (let s = 0; s <= segs; s++) {
+          const u = s / segs;
+          const theta = u * Math.PI * 2;
+          const nx = sinP * Math.cos(theta);
+          const ny = cosP;
+          const nz = sinP * Math.sin(theta);
+          positions.push(nx * radius, ny * radius, nz * radius);
+          normals.push(nx, ny, nz);
+          uvs.push(u, v);
+        }
+      }
+      const stride = segs + 1;
+      for (let r = 0; r < rings; r++) {
+        for (let s = 0; s < segs; s++) {
+          const a = r * stride + s;
+          const b = a + 1;
+          const c = a + stride;
+          const d = c + 1;
+          indices.push(a, b, c, b, d, c);
+        }
+      }
+      return engine.customMesh(positions, normals, uvs, indices, [-radius, -radius, -radius], [radius, radius, radius]);
+    }
+
     // =========================================================================
-    // 1. ENCLOSED CONCRETE PERIMETER CORRIDOR FLOOR & OUTER WALLS AROUND HOUSE
-    //    (Cleanly split around the real house footprint & basement — ZERO interior clipping!)
+    // 1. CONCRETE SIDEWALKS AROUND HOUSE + OPEN YARD GRASS TERRAIN
+    //    (Partitioned outside house interior & basement — ZERO clipping!)
     // =========================================================================
     const FY = -0.14; // Top floor surface at -0.06, cleanly below interior wooden floors (0.00)
-    // South front corridor floor (z = 6.2 -> 9.0, x = -9.8 -> +9.2)
+    // South front sidewalk (z = 6.2 -> 9.0, x = -9.8 -> +9.2)
     wBox(-0.3, FY, 7.6, 19.0, 0.16, 2.8, 'concrete', { uvScale: [10, 2] });
-    // Generator Bay & Bathroom-South corridor alcove (x = -7.2 -> -2.0, z = 3.8 -> 6.2)
+    // Generator Bay & Bathroom-South concrete pad (x = -7.2 -> -2.0, z = 3.8 -> 6.2)
     wBox(-4.6, FY, 5.0, 5.2, 0.16, 2.4, 'concrete', { uvScale: [3, 2] });
-    // West corridor floor (x = -9.8 -> -7.2, z = -12.6 -> 6.2)
+    // West sidewalk (x = -9.8 -> -7.2, z = -12.6 -> 6.2)
     wBox(-8.5, FY, -3.2, 2.6, 0.16, 18.8, 'concrete', { uvScale: [2, 10] });
-    // East corridor floor (x = +6.6 -> +9.2, z = -12.6 -> 6.2)
+    // East sidewalk (x = +6.6 -> +9.2, z = -12.6 -> 6.2)
     wBox(7.9, FY, -3.2, 2.6, 0.16, 18.8, 'concrete', { uvScale: [2, 10] });
-    // North rear corridor floor (z = -12.6 -> -10.0, x = -9.8 -> +9.2)
+    // North rear sidewalk (z = -12.6 -> -10.0, x = -9.8 -> +9.2)
     wBox(-0.3, FY, -11.3, 19.0, 0.16, 2.6, 'concrete', { uvScale: [10, 2] });
     // Small exterior concrete notch fills matching L-shaped house perimeter
     wBox(-6.4, FY, 1.8, 1.6, 0.16, 4.0, 'concrete', { uvScale: [1, 2] });
@@ -66,51 +131,18 @@
     wBox( 4.7, FY, -7.5, 3.8, 0.16, 5.0, 'concrete', { uvScale: [2, 2] });
     wBox( 5.9, FY,  4.7, 1.4, 0.16, 3.0, 'concrete', { uvScale: [1, 2] });
 
-    // Outer Perimeter Masonry Corridor Walls (enclosing ONLY a sleek ~2.5m service corridor around the house!)
-    const wallH = 3.55;
-    // South perimeter wall (z = 8.95)
-    wBox(-0.3, wallH * 0.5 - 0.06, 8.95, 19.2, wallH, 0.32, 'houseStoneBase', { uvScale: [10, 2], collide: true });
-    wBox(-0.3, wallH - 0.02, 8.95, 19.3, 0.14, 0.44, 'concrete');
-    // West perimeter wall (x = -9.75)
-    wBox(-9.75, wallH * 0.5 - 0.06, -1.8, 0.32, wallH, 21.8, 'houseStoneBase', { uvScale: [11, 2], collide: true });
-    wBox(-9.75, wallH - 0.02, -1.8, 0.44, 0.14, 21.9, 'concrete');
-    // East perimeter wall (x = +9.15)
-    wBox(9.15, wallH * 0.5 - 0.06, -1.8, 0.32, wallH, 21.8, 'houseStoneBase', { uvScale: [11, 2], collide: true });
-    wBox(9.15, wallH - 0.02, -1.8, 0.44, 0.14, 21.9, 'concrete');
-    // North perimeter wall (z = -12.55)
-    wBox(-0.3, wallH * 0.5 - 0.06, -12.55, 19.2, wallH, 0.32, 'houseStoneBase', { uvScale: [10, 2], collide: true });
-    wBox(-0.3, wallH - 0.02, -12.55, 19.3, 0.14, 0.44, 'concrete');
+    // Open Grass Yard Terrain Strips (top surface at -0.075, cleanly outside house & basement)
+    wBox(-0.3,  -0.155, 23.6, 44.0, 0.16, 29.2, 'grassDark', { uvScale: [18, 12] }); // South front yard (z = 9.0 .. 38.2)
+    wBox(-16.05,-0.155, -1.8, 12.5, 0.16, 21.6, 'grassDark', { uvScale: [5, 9] });   // West yard (x = -22.3 .. -9.8)
+    wBox( 15.45,-0.155, -1.8, 12.5, 0.16, 21.6, 'grassDark', { uvScale: [5, 9] });   // East yard (x = +9.2 .. +21.7)
+    wBox(-0.3,  -0.155, -16.6, 44.0, 0.16, 8.0, 'grassDark', { uvScale: [18, 4] });  // North rear yard (z = -20.6 .. -12.6)
 
-    // Architectural Concrete Pilasters along the perimeter corridor walls for rich 3D depth
-    for (let px = -8.2; px <= 7.8; px += 3.2) {
-      wBox(px, wallH * 0.5 - 0.06, 8.76, 0.28, wallH, 0.16, 'concrete', { color: [0.78, 0.82, 0.80] });
-      wBox(px, wallH * 0.5 - 0.06, -12.36, 0.28, wallH, 0.16, 'concrete', { color: [0.78, 0.82, 0.80] });
-    }
-    for (let pz = -10.0; pz <= 6.8; pz += 3.35) {
-      wBox(-9.56, wallH * 0.5 - 0.06, pz, 0.16, wallH, 0.28, 'concrete', { color: [0.78, 0.82, 0.80] });
-      wBox( 8.96, wallH * 0.5 - 0.06, pz, 0.16, wallH, 0.28, 'concrete', { color: [0.78, 0.82, 0.80] });
-    }
+    // Low perimeter property fence (back & far sides — keeps full view of street, car, favela & HGP!)
+    wBox(-19.5, 0.45, 5.5, 0.25, 1.15, 47.0, 'houseStoneBase', { uvScale: [18, 1], color: [0.62, 0.65, 0.60], collide: true });
+    wBox( 19.5, 0.45, 5.5, 0.25, 1.15, 47.0, 'houseStoneBase', { uvScale: [18, 1], color: [0.62, 0.65, 0.60], collide: true });
+    wBox( -0.3, 0.45, -17.5, 39.2, 1.15, 0.25, 'houseStoneBase', { uvScale: [15, 1], color: [0.62, 0.65, 0.60], collide: true });
 
-    // Industrial Conduit Pipes running neatly along the upper perimeter corridor walls
-    engine.addNode({ pos: [-0.3, 2.75, 8.76], rot: [0, 0, Math.PI * 0.5], mesh: engine.cylinder(0.026, 0.026, 18.8, 10), tex: 'metal', color: [0.42, 0.46, 0.44] });
-    engine.addNode({ pos: [-9.56, 2.75, -1.8], rot: [Math.PI * 0.5, 0, 0], mesh: engine.cylinder(0.026, 0.026, 21.4, 10), tex: 'metal', color: [0.42, 0.46, 0.44] });
-    engine.addNode({ pos: [ 8.96, 2.75, -1.8], rot: [Math.PI * 0.5, 0, 0], mesh: engine.cylinder(0.026, 0.026, 21.4, 10), tex: 'metal', color: [0.42, 0.46, 0.44] });
-
-    // Helper: Caged Industrial Wall Bulkhead Lamp (turns off during power blackout!)
-    function addCorridorLamp(x, y, z, lightPos, color, range) {
-      wBox(x, y, z, 0.18, 0.24, 0.12, 'metal', { color: [0.28, 0.32, 0.30] });
-      const bulb = wBox(x + (lightPos[0] - x) * 0.18, y, z + (lightPos[2] - z) * 0.18, 0.12, 0.16, 0.10, 'lampGlow', {
-        color,
-        emissive: 0.90
-      });
-      const light = engine.addLight(lightPos, color, range, true);
-      state.corridorLights.push({ bulb, light, baseEmissive: 0.90 });
-    }
-    addCorridorLamp(-3.8, 2.55, 3.86, [-3.8, 2.35, 4.45], [0.95, 0.90, 0.68], 8.5); // Generator bay work light
-    addCorridorLamp( 0.0, 2.40, 8.74, [ 0.0, 2.25, 8.10], [0.68, 0.92, 0.74], 7.5); // Front corridor light
-    addCorridorLamp(-9.54, 2.40, -2.0, [-8.8, 2.25, -2.0], [0.72, 0.88, 0.72], 8.0); // West corridor light
-    addCorridorLamp( 8.94, 2.40, -1.5, [ 8.2, 2.25, -1.5], [0.72, 0.88, 0.72], 8.0); // East corridor light
-    addCorridorLamp( 0.0, 2.40, -12.34, [0.0, 2.25, -11.6], [0.72, 0.88, 0.72], 8.0); // North rear corridor light
+    // House exterior perimeter kept completely DARK (use player flashlight [F] around the house!)
 
     // =========================================================================
     // 2. COMPLETE 3D EXTERIOR HOUSE CLADDING, ROOF, GABLES, WINDOWS & PORCH
@@ -138,7 +170,7 @@
       if (!cfg.seeThrough) {
         mwBox(0, 0, 0.014, ww - 0.04, wh - 0.04, 0.018, 'windowClosedCurtain', {
           stretchUV: true,
-          emissive: 0.22,
+          emissive: 0.0,
           interactable: winInteract
         });
       }
@@ -198,37 +230,39 @@
     cladWall('x', -2.01, 3.70, 5.22, EH, [{ from: 3.20, to: 4.40, bottom: 0.85, top: 2.22 }]);
     buildExteriorWindow({ x: -2.02, y: 1.535, z: 3.80, axis: 'x', dir: -1, w: 1.18, h: 1.38, seeThrough: true });
 
-    // Bathroom South Wall (Generator Bay Backdrop!) & West Wall
+    // Bathroom South Wall & West Wall (with true open see-through window frame matching interior)
     cladWall('z', 3.81, -5.62, -1.98, EH, []);
     wBox(-3.80, 0.16, 3.83, 3.68, 0.42, 0.08, 'houseStoneBase', { uvScale: [3, 1] });
-    cladWall('x', -5.61, 0.0, 3.82, EH, []);
+    cladWall('x', -5.61, 0.0, 3.82, EH, [{ from: 2.35, to: 3.25, bottom: 1.15, top: 2.25 }]);
     wBox(-5.63, 0.16, 1.91, 0.08, 0.42, 3.84, 'houseStoneBase', { uvScale: [3, 1] });
-    buildExteriorWindow({ x: -5.62, y: 1.70, z: 2.80, axis: 'x', dir: -1, w: 0.92, h: 1.14, label: 'Janela do Banheiro (Cortina preta fechada)' });
+    buildExteriorWindow({ x: -5.62, y: 1.70, z: 2.80, axis: 'x', dir: -1, w: 0.92, h: 1.14, seeThrough: true });
 
-    // Living Room, Bedroom, Office, Kitchen & Storage Exterior Cladding + Closed-Curtain Windows
+    // Living Room, Bedroom, Office, Kitchen & Storage Exterior Cladding + Clean Open Windows
     cladWall('z', -0.19, -7.22, -5.58, EH, []);
-    cladWall('x', -7.21, -5.02, -0.18, EH, []);
+    cladWall('x', -7.21, -5.02, -0.18, EH, [{ from: -3.50, to: -1.70, bottom: 0.78, top: 2.28 }]);
     wBox(-7.23, 0.16, -2.60, 0.08, 0.42, 4.86, 'houseStoneBase', { uvScale: [3, 1] });
-    buildExteriorWindow({ x: -7.22, y: 1.54, z: -2.60, axis: 'x', dir: -1, w: 1.76, h: 1.48, label: 'Janela da Sala (Cortina preta fechada)' });
+    buildExteriorWindow({ x: -7.22, y: 1.54, z: -2.60, axis: 'x', dir: -1, w: 1.76, h: 1.48, seeThrough: true });
     cladWall('z', -5.01, -7.22, -2.78, EH, []);
 
     cladWall('x', -2.81, -10.02, -5.00, EH, []);
     cladWall('z', -10.01, -2.82, 2.82, EH, []);
     wBox(0, 0.16, -10.03, 5.66, 0.42, 0.08, 'houseStoneBase', { uvScale: [4, 1] });
-    buildExteriorWindow({ x: -1.35, y: 1.56, z: -10.02, axis: 'z', dir: -1, w: 1.18, h: 1.38, label: 'Janela do Quarto (Cortina preta fechada)' });
-    buildExteriorWindow({ x:  1.35, y: 1.56, z: -10.02, axis: 'z', dir: -1, w: 1.18, h: 1.38, label: 'Janela do Quarto (Cortina preta fechada)' });
+    buildExteriorWindow({ x: -1.35, y: 1.56, z: -10.02, axis: 'z', dir: -1, w: 1.18, h: 1.38, label: 'Janela do Quarto (Cortina fechada)' });
+    buildExteriorWindow({ x:  1.35, y: 1.56, z: -10.02, axis: 'z', dir: -1, w: 1.18, h: 1.38, label: 'Janela do Quarto (Cortina fechada)' });
     cladWall('x', 2.81, -10.02, -5.00, EH, []);
 
     cladWall('z', -5.01, 2.78, 6.62, EH, []);
-    cladWall('x', 6.61, -5.02, 3.22, EH, []);
+    cladWall('x', 6.61, -5.02, 3.22, EH, [
+      { from: -3.55, to: -2.25, bottom: 0.85, top: 2.25 },
+      { from:  1.05, to:  2.25, bottom: 0.95, top: 2.25 }
+    ]);
     wBox(6.63, 0.16, -0.90, 0.08, 0.42, 8.26, 'houseStoneBase', { uvScale: [5, 1] });
-    buildExteriorWindow({ x: 6.62, y: 1.56, z: -2.90, axis: 'x', dir: 1, w: 1.28, h: 1.38, label: 'Janela do Escritório (Cortina preta fechada)' });
-    buildExteriorWindow({ x: 6.62, y: 1.60, z:  1.65, axis: 'x', dir: 1, w: 1.18, h: 1.30, label: 'Janela da Cozinha (Cortina preta fechada)' });
+    buildExteriorWindow({ x: 6.62, y: 1.56, z: -2.90, axis: 'x', dir: 1, w: 1.28, h: 1.38, seeThrough: true });
+    buildExteriorWindow({ x: 6.62, y: 1.60, z:  1.65, axis: 'x', dir: 1, w: 1.18, h: 1.30, seeThrough: true });
     cladWall('z', 3.21, 5.18, 6.62, EH, []);
 
     cladWall('z', 6.21, 1.98, 5.22, EH, []);
     wBox(3.60, 0.16, 6.23, 3.28, 0.42, 0.08, 'houseStoneBase', { uvScale: [3, 1] });
-    buildExteriorWindow({ x: 3.60, y: 1.66, z: 6.22, axis: 'z', dir: 1, w: 1.12, h: 1.24, label: 'Janela da Despensa (Cortina preta fechada)' });
     cladWall('x', 5.21, 3.20, 6.22, EH, []);
     wBox(5.23, 0.16, 4.71, 0.08, 0.42, 3.04, 'houseStoneBase', { uvScale: [2, 1] });
     cladWall('x', 2.00, 5.18, 6.22, EH, []);
@@ -248,16 +282,46 @@
     const slopeLen = Math.hypot(halfSpanZ + 0.35, ridgeY - eaveY + 0.1);
     wBox(roofCX, (ridgeY + eaveY) * 0.5 + 0.04, mainZC + halfSpanZ * 0.5, roofW, 0.18, slopeLen, 'roofTiles', { rot: [roofPitch, 0, 0], uvScale: [9, 5] });
     wBox(roofCX, (ridgeY + eaveY) * 0.5 + 0.04, mainZC - halfSpanZ * 0.5, roofW, 0.18, slopeLen, 'roofTiles', { rot: [-roofPitch, 0, 0], uvScale: [9, 5] });
+    // Dark wood-paneled sloped soffits under both roof planes + full horizontal exterior eave soffit ('forro do beiral') sealing setbacks!
+    wBox(roofCX, (ridgeY + eaveY) * 0.5 - 0.055, mainZC + halfSpanZ * 0.5, roofW - 0.08, 0.06, slopeLen - 0.12, 'ceiling', { rot: [roofPitch, 0, 0], uvScale: [9, 5], color: [0.68, 0.52, 0.38] });
+    wBox(roofCX, (ridgeY + eaveY) * 0.5 - 0.055, mainZC - halfSpanZ * 0.5, roofW - 0.08, 0.06, slopeLen - 0.12, 'ceiling', { rot: [-roofPitch, 0, 0], uvScale: [9, 5], color: [0.68, 0.52, 0.38] });
+    wBox(roofCX, 3.06, mainZC, roofW - 0.16, 0.10, halfSpanZ * 2 + 0.20, 'ceiling', { uvScale: [10, 10], color: [0.66, 0.50, 0.36], doubleSided: true });
     wBox(roofCX, ridgeY + 0.08, mainZC, roofW + 0.1, 0.22, 0.28, 'doorTrim', { color: [0.68, 0.48, 0.36] });
     wBox(roofCX, eaveY - 0.02, mainZC + halfSpanZ + 0.22, roofW, 0.16, 0.08, 'doorTrim', { color: [0.76, 0.70, 0.64] });
+    wBox(roofCX, eaveY - 0.02, mainZC - halfSpanZ - 0.22, roofW, 0.16, 0.08, 'doorTrim', { color: [0.76, 0.70, 0.64] });
     wBox(roofCX, eaveY - 0.04, mainZC + halfSpanZ + 0.28, roofW + 0.04, 0.09, 0.09, 'metal', { color: [0.36, 0.40, 0.38] });
+    wBox(roofCX, eaveY - 0.04, mainZC - halfSpanZ - 0.28, roofW + 0.04, 0.09, 0.09, 'metal', { color: [0.36, 0.40, 0.38] });
     const gableH = ridgeY - 3.08;
     const westGable = engine.customMesh([0, 0, -halfSpanZ, 0, 0, halfSpanZ, 0, gableH, 0], [-1, 0, 0, -1, 0, 0, -1, 0, 0], [0, 1, 3, 1, 1.5, 0], [0, 1, 2], [-0.05, 0, -halfSpanZ], [0.05, gableH, halfSpanZ]);
     const eastGable = engine.customMesh([0, 0, halfSpanZ, 0, 0, -halfSpanZ, 0, gableH, 0], [1, 0, 0, 1, 0, 0, 1, 0, 0], [0, 1, 3, 1, 1.5, 0], [0, 1, 2], [-0.05, 0, -halfSpanZ], [0.05, gableH, halfSpanZ]);
-    engine.addNode({ pos: [roofCX - roofW * 0.48, 3.08, mainZC], mesh: westGable, tex: 'houseExteriorWall' });
-    engine.addNode({ pos: [roofCX + roofW * 0.48, 3.08, mainZC], mesh: eastGable, tex: 'houseExteriorWall' });
-    wBox(-3.6, 5.25, -3.2, 0.82, 1.85, 0.82, 'houseStoneBase', { color: [0.78, 0.74, 0.70] });
-    wBox(-3.6, 6.22, -3.2, 0.96, 0.12, 0.96, 'concrete', { color: [0.65, 0.68, 0.66] });
+    engine.addNode({ pos: [roofCX - roofW * 0.49, 3.08, mainZC], mesh: westGable, tex: 'houseExteriorWall', doubleSided: true });
+    engine.addNode({ pos: [roofCX + roofW * 0.49, 3.08, mainZC], mesh: eastGable, tex: 'houseExteriorWall', doubleSided: true });
+    wBox(-3.6, 5.72, -3.2, 0.82, 1.24, 0.82, 'houseStoneBase', { color: [0.78, 0.74, 0.70] });
+    wBox(-3.6, 6.38, -3.2, 0.96, 0.12, 0.96, 'concrete', { color: [0.65, 0.68, 0.66] });
+
+    // 4 EXTERIOR 3D SECURITY CAMERAS (mounted around outside of house -> streamed live onto Living Room TV!)
+    function mountExteriorCamera(id, label, x, y, z, yaw, pitch) {
+      const mount = engine.addNode({ pos: [x, y, z] });
+      wBox(0, 0.08, 0, 0.10, 0.10, 0.10, 'metal', { color: [0.16, 0.18, 0.20], parent: mount });
+      const head = engine.addNode({ pos: [0, -0.04, 0], rot: [pitch, yaw, 0] }, mount);
+      // Weatherproof white aluminum housing + sun hood + dark glass lens + IR ring + red status LED
+      wBox(0, 0, -0.06, 0.11, 0.10, 0.24, 'whitePorcelain', { color: [0.84, 0.86, 0.88], parent: head });
+      wBox(0, 0.055, -0.09, 0.12, 0.025, 0.22, 'metal', { color: [0.22, 0.24, 0.26], parent: head });
+      engine.addNode({ pos: [0, 0, -0.185], rot: [Math.PI * 0.5, 0, 0], mesh: engine.cylinder(0.036, 0.040, 0.025, 14), tex: 'metal', color: [0.04, 0.05, 0.06] }, head);
+      const led = wBox(0.035, 0.032, -0.185, 0.016, 0.016, 0.012, 'lampGlow', { color: [1.0, 0.18, 0.16], emissive: 0.95, parent: head });
+      state.cameras.push({
+        id,
+        label,
+        pos: [x, y - 0.10, z],
+        yaw,
+        pitch,
+        led
+      });
+    }
+    mountExteriorCamera(1, 'CAM 01 - Visão Noturna: Varanda / Frente', -2.42, 2.48, 7.20, Math.PI - 0.42, -0.26);
+    mountExteriorCamera(2, 'CAM 02 - Visão Noturna: Fundos / Gerador', 2.28, 2.58, -10.22, 0.48, -0.26);
+    mountExteriorCamera(3, 'CAM 03 - Visão Noturna: Estrada / Hospital', 2.46, 2.62, 6.80, Math.PI + 0.14, -0.14);
+    mountExteriorCamera(4, 'CAM 04 - Visão Noturna: Lateral Oeste / Mata', -7.42, 2.68, -1.60, Math.PI * 0.50, -0.22);
 
     // Covered Wooden Front Porch (open on front + West side toward the Generator Bay!)
     const pZ1 = 5.20, pZ2 = 7.36, pZC = (pZ1 + pZ2) * 0.5;
@@ -273,29 +337,45 @@
       wBox(px, 1.56, pZ2 - 0.08, 0.13, 1.96, 0.13, 'doorTrim', { color: [0.92, 0.86, 0.80] });
       wBox(px, 2.56, pZ2 - 0.08, 0.20, 0.08, 0.20, 'doorTrim', { color: [0.96, 0.90, 0.84] });
     });
-    // Porch hanging lantern (controlled by house generator power!)
+    // Porch hanging lantern (kept OFF/dark so exterior perimeter around the house stays completely dark!)
     wBox(0, 2.66, 6.22, 0.03, 0.22, 0.03, 'metal');
     wBox(0, 2.52, 6.22, 0.20, 0.06, 0.20, 'metal', { color: [0.22, 0.24, 0.22] });
-    const porchLanternBulb = wBox(0, 2.40, 6.22, 0.14, 0.16, 0.14, 'lampGlow', { color: [0.92, 1.0, 0.82], emissive: 0.92 });
-    const porchLanternLight = engine.addLight([0, 2.28, 6.32], [0.68, 0.92, 0.72], 8.2, true);
-    state.corridorLights.push({ bulb: porchLanternBulb, light: porchLanternLight, baseEmissive: 0.92 });
+    wBox(0, 2.40, 6.22, 0.14, 0.16, 0.14, 'metal', { color: [0.25, 0.28, 0.26] });
 
     // =========================================================================
-    // 3. 3D INDUSTRIAL POWER GENERATOR ENGINE + LIVE FUEL GAUGE PANEL + JERRYCANS
-    //    (Located in the illuminated concrete alcove right beside the porch at x = -3.95, z = 4.65!)
+    // 3. REALISTIC 3D INDUSTRIAL POWER GENERATOR AT BACK OF HOUSE (x = 0, z = -10.82)
+    //    + BEDROOM FUEL CONTROL PANEL + PICK-UP / FILL / POUR JERRYCAN WORKFLOW
     // =========================================================================
-    const genRoot = engine.addNode({ pos: [-3.95, -0.06, 4.65] });
+    const genRoot = engine.addNode({ pos: [0.0, -0.06, -10.82], rot: [0, Math.PI, 0] });
     const genVibeRoot = engine.addNode({ pos: [0, 0, 0] }, genRoot);
 
-    function refuelGenerator() {
-      const wasDead = !state.powerOn || state.fuel <= 0.01;
-      if (state.fuel >= 99.5 && state.powerOn) {
-        callbacks.onSubtitle && callbacks.onSubtitle('⛽ O tanque de gasolina do motor gerador já está cheio (100%)!');
+    function setTreeVisible(node, v) {
+      node.visible = v;
+      for (const ch of node.children) setTreeVisible(ch, v);
+    }
+
+    function pourIntoGenerator() {
+      const wasDead = !state.powerOn || state.energy <= 0.1;
+      if (!state.heldCan.hasCan) {
+        callbacks.onSubtitle && callbacks.onSubtitle('🛢 Você precisa pegar um galão e enchê-lo de gasolina primeiro (Tambor ou Carro)!');
         return;
       }
-      state.fuel = Math.min(100, state.fuel + 55);
-      state.lowFuelWarned = false;
-      state.critFuelWarned = false;
+      if (state.heldCan.fuel <= 1) {
+        callbacks.onSubtitle && callbacks.onSubtitle('⚠ Seu galão está vazio! Encha no Tambor de Gasolina (pátio da frente) ou sifone do Carro.');
+        return;
+      }
+      if (state.energy >= state.maxEnergy - 1 && state.powerOn) {
+        callbacks.onSubtitle && callbacks.onSubtitle('⛽ O motor gerador já está com carga máxima (5000W)!');
+        return;
+      }
+      const needPct = Math.max(0, 100 - (state.energy / state.maxEnergy) * 100);
+      const pouredPct = Math.min(state.heldCan.fuel, Math.max(needPct, 100));
+      const addedWatts = (pouredPct / 100) * state.maxEnergy;
+      state.energy = Math.min(state.maxEnergy, state.energy + addedWatts);
+      state.fuel = (state.energy / state.maxEnergy) * 100;
+      state.heldCan.fuel = Math.max(0, state.heldCan.fuel - pouredPct);
+      state.lowFuelWarned = state.fuel <= 22;
+      state.critFuelWarned = state.fuel <= 8;
       if (global.SoundEngine.playGeneratorRefuel) {
         global.SoundEngine.playGeneratorRefuel(wasDead);
       }
@@ -303,66 +383,355 @@
         state.powerOn = true;
         applyPowerState(true);
         callbacks.onPowerChange && callbacks.onPowerChange(true);
-        callbacks.onSubtitle && callbacks.onSubtitle(`⚡ Você abasteceu o motor (${Math.round(state.fuel)}%)! A energia da casa voltou!`);
+        callbacks.onSubtitle && callbacks.onSubtitle(`⚡ Carga restaurada (${Math.round(state.energy)}W / 5000W)! A energia da casa voltou!`);
       } else {
-        callbacks.onSubtitle && callbacks.onSubtitle(`⛽ Você abasteceu o motor gerador. Gasolina atual: ${Math.round(state.fuel)}%.`);
+        callbacks.onSubtitle && callbacks.onSubtitle(`⛽ Você abasteceu o motor gerador: ${Math.round(state.energy)}W / ${state.maxEnergy}W.`);
       }
       redrawFuelPanel(true);
+      callbacks.onInventoryChanged && callbacks.onInventoryChanged();
     }
 
     const genInteract = {
-      getLabel: () => state.powerOn
-        ? `⛽ Abastecer Motor Gerador (Gasolina: ${Math.round(state.fuel)}%)`
-        : '⚡ Motor sem Gasolina! Abastecer p/ Religar Energia',
-      onInteract: refuelGenerator
+      getLabel: () => {
+        if (state.heldCan.hasCan && state.heldCan.fuel > 1) {
+          return `⛽ Abastecer Motor (${Math.round(state.energy)}W / 5000W + Galão ${Math.round(state.heldCan.fuel)}%)`;
+        }
+        if (state.heldCan.hasCan) {
+          return `⚠ Galão Vazio! Encha no Tambor/Carro (Carga: ${Math.round(state.energy)}W)`;
+        }
+        return state.powerOn
+          ? `⚙ Motor Gerador (${Math.round(state.energy)}W / 5000W | Consumo: ${state.currentWatts.toFixed(1)}W)`
+          : '⚡ Motor sem Carga (0W)! Pegue e encha um galão para gerar 5000W';
+      },
+      onInteract: pourIntoGenerator
     };
 
-    // Concrete generator pad & safety yellow curb border
-    wBox(0, 0.05, 0, 1.56, 0.10, 1.02, 'concrete', { color: [0.68, 0.72, 0.70], parent: genRoot });
-    wBox(0, 0.105, 0.50, 1.58, 0.03, 0.05, 'brassPolished', { color: [1.0, 0.85, 0.18], parent: genRoot });
-
-    // Heavy steel vibration-mount skid frame + protective tubular cage
-    wBox(0, 0.15, 0, 1.24, 0.08, 0.74, 'metal', { color: [0.18, 0.20, 0.22], parent: genRoot });
-    [[-0.58, -0.34], [0.58, -0.34], [-0.58, 0.34], [0.58, 0.34]].forEach(([cx, cz]) => {
-      engine.addNode({ pos: [cx, 0.52, cz], mesh: engine.cylinder(0.022, 0.022, 0.72, 10), tex: 'metal', color: [0.22, 0.24, 0.26] }, genRoot);
-    });
-    wBox(0, 0.88, -0.34, 1.20, 0.04, 0.04, 'metal', { color: [0.22, 0.24, 0.26], parent: genRoot });
-    wBox(0, 0.88,  0.34, 1.20, 0.04, 0.04, 'metal', { color: [0.22, 0.24, 0.26], parent: genRoot });
-    wBox(-0.58, 0.88, 0, 0.04, 0.04, 0.72, 'metal', { color: [0.22, 0.24, 0.26], parent: genRoot });
-    wBox( 0.58, 0.88, 0, 0.04, 0.04, 0.72, 'metal', { color: [0.22, 0.24, 0.26], parent: genRoot });
-
-    // Vibrating Engine Assembly: Crankcase + Finned Cylinder Block + Alternator Drum + Spinning Flywheel!
-    wBox(-0.16, 0.44, 0, 0.52, 0.44, 0.44, 'metal', { color: [0.28, 0.32, 0.34], parent: genVibeRoot, interactable: genInteract });
-    // Alternator stator drum (industrial blue-steel cylinder)
-    engine.addNode({ pos: [0.28, 0.44, 0], rot: [0, 0, Math.PI * 0.5], mesh: engine.cylinder(0.21, 0.21, 0.42, 20), tex: 'metal', color: [0.24, 0.38, 0.48], interactable: genInteract }, genVibeRoot);
-    // Spinning 3D Cooling Fan / Flywheel on left side of engine!
-    const genFlywheel = engine.addNode({ pos: [-0.45, 0.44, 0] }, genVibeRoot);
-    engine.addNode({ pos: [0, 0, 0], rot: [0, 0, Math.PI * 0.5], mesh: engine.cylinder(0.17, 0.17, 0.05, 18), tex: 'chromePolished', color: [0.75, 0.80, 0.80] }, genFlywheel);
-    wBox(-0.025, 0, 0, 0.03, 0.31, 0.05, 'brassPolished', { color: [0.95, 0.75, 0.15], parent: genFlywheel });
-    wBox(-0.025, 0, 0, 0.03, 0.05, 0.31, 'brassPolished', { color: [0.95, 0.75, 0.15], parent: genFlywheel });
-
-    // Industrial Red Steel Top Gasoline Tank + Chrome Fuel Cap!
-    wBox(-0.04, 0.78, 0, 0.86, 0.22, 0.48, 'clothesFabric', { color: [0.72, 0.14, 0.12], parent: genVibeRoot, interactable: genInteract });
-    engine.addNode({ pos: [-0.28, 0.91, 0.06], mesh: engine.cylinder(0.042, 0.046, 0.04, 14), tex: 'chromePolished', interactable: genInteract }, genVibeRoot);
-
-    // Exhaust Muffler & Vertical Pipe
-    engine.addNode({ pos: [-0.36, 0.74, -0.26], mesh: engine.cylinder(0.055, 0.055, 0.28, 14), tex: 'metal', color: [0.24, 0.22, 0.20] }, genVibeRoot);
-    engine.addNode({ pos: [-0.36, 1.08, -0.26], mesh: engine.cylinder(0.024, 0.024, 0.44, 12), tex: 'metal', color: [0.32, 0.30, 0.28] }, genVibeRoot);
-
-    // Heavy Insulated Power Conduit Cables running from Generator into House Electrical Breaker Box (z = 3.85)!
-    engine.addNode({ pos: [0.46, 0.42, -0.40], rot: [Math.PI * 0.5, 0, 0], mesh: engine.cylinder(0.028, 0.028, 0.82, 10), tex: 'metal', color: [0.10, 0.11, 0.12] }, genRoot);
-    engine.addNode({ pos: [0.46, 0.88, -0.78], mesh: engine.cylinder(0.028, 0.028, 0.96, 10), tex: 'metal', color: [0.10, 0.11, 0.12] }, genRoot);
-    wBox(-3.48, 1.46, 3.88, 0.44, 0.56, 0.16, 'metal', { color: [0.32, 0.36, 0.35] }); // Main breaker box on house wall
-
-    // Red 3D Gasoline Jerrycans sitting beside the generator (clickable to refuel!)
-    [[-5.05, 4.48, 0.18], [-5.28, 4.82, -0.24]].forEach(([jx, jz, jrot]) => {
-      const jc = engine.addNode({ pos: [jx, -0.06, jz], rot: [0, jrot, 0] });
-      wBox(0, 0.22, 0, 0.26, 0.42, 0.16, 'clothesFabric', { color: [0.78, 0.13, 0.11], parent: jc, interactable: genInteract });
-      wBox(0, 0.46, 0, 0.18, 0.04, 0.04, 'clothesFabric', { color: [0.78, 0.13, 0.11], parent: jc }); // carry handle
-      engine.addNode({ pos: [0.07, 0.46, 0], rot: [0, 0, -0.35], mesh: engine.cylinder(0.018, 0.024, 0.08, 10), tex: 'brassPolished', color: [0.95, 0.82, 0.22] }, jc);
+    // Concrete foundation slab + chamfered steel baseplate + 4 rubber isolator mounts (bolt-solid, no floating parts!)
+    wBox(0, 0.045, 0, 1.74, 0.09, 1.10, 'concrete', { color: [0.60, 0.63, 0.61], parent: genRoot });
+    wBox(0, 0.095, 0.53, 1.76, 0.025, 0.04, 'brassPolished', { color: [0.95, 0.78, 0.16], parent: genRoot });
+    wBox(0, 0.135, 0, 1.28, 0.055, 0.76, 'metal', { color: [0.16, 0.18, 0.20], parent: genRoot });
+    [[-0.56, -0.32], [0.56, -0.32], [-0.56, 0.32], [0.56, 0.32]].forEach(([mx, mz]) => {
+      engine.addNode({ pos: [mx, 0.175, mz], mesh: engine.cylinder(0.045, 0.052, 0.055, 12), tex: 'metal', color: [0.09, 0.09, 0.10] }, genRoot);
     });
 
-    engine.addCollider(-4.72, -3.18, 4.10, 5.18, { minY: 0, maxY: 1.2, active: true });
+    // Welded tubular steel roll-cage frame (4 uprights, top perimeter, side grab rails & lower crossmembers)
+    [[-0.60, -0.35], [0.60, -0.35], [-0.60, 0.35], [0.60, 0.35]].forEach(([cx, cz]) => {
+      engine.addNode({ pos: [cx, 0.55, cz], mesh: engine.cylinder(0.022, 0.022, 0.78, 12), tex: 'metal', color: [0.22, 0.25, 0.26] }, genRoot);
+    });
+    engine.addNode({ pos: [0, 0.94, -0.35], rot: [0, 0, Math.PI * 0.5], mesh: engine.cylinder(0.022, 0.022, 1.24, 12), tex: 'metal', color: [0.22, 0.25, 0.26] }, genRoot);
+    engine.addNode({ pos: [0, 0.94,  0.35], rot: [0, 0, Math.PI * 0.5], mesh: engine.cylinder(0.022, 0.022, 1.24, 12), tex: 'metal', color: [0.22, 0.25, 0.26] }, genRoot);
+    engine.addNode({ pos: [-0.60, 0.94, 0], rot: [Math.PI * 0.5, 0, 0], mesh: engine.cylinder(0.022, 0.022, 0.74, 12), tex: 'metal', color: [0.22, 0.25, 0.26] }, genRoot);
+    engine.addNode({ pos: [ 0.60, 0.94, 0], rot: [Math.PI * 0.5, 0, 0], mesh: engine.cylinder(0.022, 0.022, 0.74, 12), tex: 'metal', color: [0.22, 0.25, 0.26] }, genRoot);
+    // Textured ergonomic rubber carry grips on left/right lower rails
+    engine.addNode({ pos: [-0.61, 0.52, 0], rot: [Math.PI * 0.5, 0, 0], mesh: engine.cylinder(0.028, 0.028, 0.72, 12), tex: 'metal', color: [0.10, 0.11, 0.12] }, genRoot);
+    engine.addNode({ pos: [ 0.61, 0.52, 0], rot: [Math.PI * 0.5, 0, 0], mesh: engine.cylinder(0.028, 0.028, 0.72, 12), tex: 'metal', color: [0.10, 0.11, 0.12] }, genRoot);
+
+    // Sub-mounted engine crankcase + finned OHV cylinder barrel + valve cover + spark plug + air cleaner
+    wBox(-0.18, 0.34, 0, 0.44, 0.30, 0.40, 'metal', { color: [0.32, 0.35, 0.37], parent: genVibeRoot, interactable: genInteract });
+    // Tilted aluminum cylinder head with 5 machined cooling fin plates
+    const cylHead = engine.addNode({ pos: [-0.22, 0.54, 0.05], rot: [0.22, 0, 0.26] }, genVibeRoot);
+    for (let fi = 0; fi < 5; fi++) {
+      wBox(0, fi * 0.036, 0, 0.24, 0.016, 0.24, 'chromePolished', { color: [0.68, 0.72, 0.73], parent: cylHead, interactable: genInteract });
+    }
+    wBox(0, 0.18, 0, 0.20, 0.055, 0.19, 'chromePolished', { color: [0.78, 0.82, 0.82], parent: cylHead }); // OHV rocker cover
+    engine.addNode({ pos: [0.06, 0.19, 0.10], rot: [0.55, 0, 0], mesh: engine.cylinder(0.014, 0.016, 0.065, 10), tex: 'whitePorcelain' }, cylHead); // spark plug
+    // Cylindrical black air filter box & carburetor + braided fuel hose down from tank
+    engine.addNode({ pos: [-0.18, 0.52, 0.24], rot: [0, 0, Math.PI * 0.5], mesh: engine.cylinder(0.085, 0.085, 0.18, 16), tex: 'metal', color: [0.11, 0.12, 0.13] }, genVibeRoot);
+    engine.addNode({ pos: [-0.14, 0.63, 0.16], rot: [0.25, 0, 0.15], mesh: engine.cylinder(0.009, 0.009, 0.22, 8), tex: 'metal', color: [0.12, 0.12, 0.12] }, genVibeRoot);
+
+    // Ribbed Industrial Alternator Stator Drum + Vented Endbell + Front AC Outlet Box
+    engine.addNode({ pos: [0.26, 0.42, 0], rot: [0, 0, Math.PI * 0.5], mesh: engine.cylinder(0.205, 0.205, 0.44, 24), tex: 'metal', color: [0.22, 0.36, 0.46], interactable: genInteract }, genVibeRoot);
+    engine.addNode({ pos: [0.49, 0.42, 0], rot: [0, 0, Math.PI * 0.5], mesh: engine.cylinder(0.185, 0.205, 0.08, 20), tex: 'chromePolished', color: [0.54, 0.58, 0.60], interactable: genInteract }, genVibeRoot);
+    wBox(0.28, 0.58, 0.23, 0.24, 0.20, 0.10, 'metal', { color: [0.18, 0.22, 0.24], parent: genVibeRoot, interactable: genInteract });
+    wBox(0.24, 0.58, 0.285, 0.055, 0.055, 0.015, 'brassPolished', { color: [0.12, 0.12, 0.12], parent: genVibeRoot });
+    wBox(0.32, 0.58, 0.285, 0.055, 0.055, 0.015, 'brassPolished', { color: [0.12, 0.12, 0.12], parent: genVibeRoot });
+
+    // Clean Circular Recoil Starter & Recessed Flywheel Cooling Shroud (NO protruding box glitches!)
+    engine.addNode({ pos: [-0.43, 0.42, 0], rot: [0, 0, Math.PI * 0.5], mesh: engine.cylinder(0.19, 0.20, 0.07, 22), tex: 'metal', color: [0.76, 0.16, 0.13], interactable: genInteract }, genVibeRoot);
+    engine.addNode({ pos: [-0.47, 0.42, 0], rot: [0, 0, Math.PI * 0.5], mesh: engine.torus(0.165, 0.014, 20, 8), tex: 'chromePolished', color: [0.22, 0.24, 0.24] }, genVibeRoot);
+    const genFlywheel = engine.addNode({ pos: [-0.46, 0.42, 0] }, genVibeRoot);
+    engine.addNode({ pos: [0, 0, 0], rot: [0, 0, Math.PI * 0.5], mesh: engine.cylinder(0.145, 0.145, 0.025, 18), tex: 'metal', color: [0.18, 0.20, 0.22] }, genFlywheel);
+    wBox(-0.015, 0, 0, 0.014, 0.24, 0.032, 'chromePolished', { color: [0.78, 0.80, 0.80], parent: genFlywheel });
+    wBox(-0.015, 0, 0, 0.014, 0.032, 0.24, 'chromePolished', { color: [0.78, 0.80, 0.80], parent: genFlywheel });
+    // Pull-cord starter grip handle on left shroud
+    engine.addNode({ pos: [-0.50, 0.54, 0.12], rot: [0.6, 0, 0], mesh: engine.cylinder(0.014, 0.014, 0.09, 10), tex: 'metal', color: [0.12, 0.12, 0.12] }, genVibeRoot);
+
+    // Sculpted Red Metal Saddle Fuel Tank + Chrome Screw Cap + Sight Gauge + Perforated Muffler!
+    wBox(-0.02, 0.81, 0, 0.90, 0.17, 0.50, 'jerrycanBody', { color: [0.88, 0.16, 0.13], parent: genRoot, interactable: genInteract, stretchUV: true });
+    wBox(-0.02, 0.725, 0, 0.93, 0.025, 0.52, 'metal', { color: [0.46, 0.10, 0.09], parent: genRoot }); // welded tank flange seam
+    engine.addNode({ pos: [-0.28, 0.905, 0.10], mesh: engine.cylinder(0.044, 0.048, 0.042, 16), tex: 'chromePolished', interactable: genInteract }, genRoot);
+    // Amber tank fuel sight indicator strip along front edge (+Z in local = -Z facing player behind house!)
+    wBox(-0.10, 0.81, 0.254, 0.22, 0.032, 0.012, 'brassPolished', { color: [0.95, 0.74, 0.15], parent: genRoot });
+
+    // Cylindrical Exhaust Muffler + Silver Perforated Heat Shield + Angled Tailpipe pointing cleanly outward!
+    engine.addNode({ pos: [-0.34, 0.64, 0.28], rot: [0, 0, Math.PI * 0.5], mesh: engine.cylinder(0.068, 0.068, 0.30, 16), tex: 'metal', color: [0.18, 0.18, 0.19] }, genVibeRoot);
+    engine.addNode({ pos: [-0.34, 0.64, 0.30], rot: [0, 0, Math.PI * 0.5], mesh: engine.cylinder(0.075, 0.075, 0.24, 16, false), tex: 'chromePolished', color: [0.62, 0.65, 0.66], doubleSided: true }, genVibeRoot);
+    engine.addNode({ pos: [-0.49, 0.66, 0.36], rot: [0.45, 0, -0.35], mesh: engine.cylinder(0.022, 0.024, 0.16, 12), tex: 'metal', color: [0.28, 0.26, 0.24] }, genVibeRoot);
+
+    // Armored Power Conduit Pipe bolted neatly into House Rear Wall Breaker Box (x = 0.0, z = -10.03)!
+    engine.addNode({ pos: [-0.36, 0.58, -0.54], rot: [Math.PI * 0.5, 0, 0], mesh: engine.cylinder(0.028, 0.028, 0.52, 10), tex: 'metal', color: [0.10, 0.11, 0.12] }, genRoot);
+    engine.addNode({ pos: [-0.36, 1.00, -0.78], mesh: engine.cylinder(0.028, 0.028, 0.88, 10), tex: 'metal', color: [0.10, 0.11, 0.12] }, genRoot);
+    wBox(0.36, 1.46, -10.04, 0.44, 0.56, 0.14, 'metal', { color: [0.32, 0.36, 0.35] }); // Exterior rear breaker box on bedroom back wall
+
+    // --- HIGH-DETAIL SCULPTED 3D NATO 20L GASOLINE JERRYCANS ---
+    function makeJerrycanBodyMesh() {
+      const W = 0.33, halfW = W * 0.5, halfD = 0.086;
+      const segU = 20, segV = 24;
+      const positions = [], normals = [], uvs = [], indices = [];
+
+      function smoothstep(edge0, edge1, x) {
+        const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+        return t * t * (3 - 2 * t);
+      }
+      function sampleProfile(u, v) {
+        const px = (u - 0.5) * 2 * halfW;
+        // Top NATO contour: chamfer left shoulder, flat handle deck, angled right pour-neck shoulder
+        let topY = 0.435;
+        if (u < 0.12) topY = 0.395 + 0.040 * (u / 0.12);
+        else if (u > 0.60) topY = 0.435 - 0.105 * ((u - 0.60) / 0.40);
+        // Flat base with slight bottom-corner stamping chamfer
+        const edgeX = Math.max(0, (Math.abs(u - 0.5) * 2 - 0.84) / 0.16);
+        const botY = 0.022 * Math.pow(edgeX, 1.6);
+        const py = botY + (1 - v) * (topY - botY);
+
+        // Beveled edge depth + genuine 3D stamped X-reinforcement grooves + central stamped oval
+        const edgeDist = Math.min(u, 1 - u, v, 1 - v);
+        const bev = Math.min(1, edgeDist / 0.105);
+        const depthFactor = 0.62 + 0.38 * Math.sin(bev * Math.PI * 0.5);
+
+        const nu = (u - 0.5) / 0.34;
+        const nv = (v - 0.54) / 0.32;
+        const boxMax = Math.max(Math.abs(nu), Math.abs(nv));
+        let relief = 0;
+        if (boxMax < 1.0) {
+          const mask = 1 - smoothstep(0.76, 1.0, boxMax);
+          const dDiag = Math.min(Math.abs(nu - nv), Math.abs(nu + nv));
+          const groove = Math.exp(-Math.pow(dDiag / 0.15, 2)) * 0.0082 * mask;
+          const oval = Math.exp(-Math.pow((nu * nu * 1.9 + nv * nv * 1.15) / 0.13, 2)) * 0.0045;
+          relief = oval - groove;
+        }
+        const pzAbs = halfD * depthFactor + relief;
+        return [px, py, pzAbs];
+      }
+
+      // Broad stamped front (+Z) & back (-Z) faces
+      [1, -1].forEach((side) => {
+        const base = positions.length / 3;
+        const epsU = 1 / (segU * 2), epsV = 1 / (segV * 2);
+        for (let r = 0; r <= segV; r++) {
+          const v = r / segV;
+          for (let i = 0; i <= segU; i++) {
+            const u = i / segU;
+            const p = sampleProfile(u, v);
+            const pu = sampleProfile(Math.min(1, u + epsU), v);
+            const pu0 = sampleProfile(Math.max(0, u - epsU), v);
+            const pv = sampleProfile(u, Math.min(1, v + epsV));
+            const pv0 = sampleProfile(u, Math.max(0, v - epsV));
+
+            const tx = pu[0] - pu0[0], ty = pu[1] - pu0[1], tz = (pu[2] - pu0[2]) * side;
+            const bx = pv[0] - pv0[0], by = pv[1] - pv0[1], bz = (pv[2] - pv0[2]) * side;
+            let nx = (by * tz - bz * ty) * side;
+            let ny = (bz * tx - bx * tz) * side;
+            let nz = (bx * ty - by * tx) * side;
+            const nl = Math.hypot(nx, ny, nz) || 1;
+            positions.push(p[0], p[1], p[2] * side);
+            normals.push(nx / nl, ny / nl, nz / nl);
+            uvs.push(u, v);
+          }
+        }
+        const stride = segU + 1;
+        for (let r = 0; r < segV; r++) {
+          for (let i = 0; i < segU; i++) {
+            const a = base + r * stride + i, b = a + 1, c = a + stride, d = c + 1;
+            if (side > 0) indices.push(a, c, d, a, d, b);
+            else indices.push(a, d, c, a, b, d);
+          }
+        }
+      });
+
+      // Closed perimeter rim + subtle raised center steel weld seam bead (clockwise XY loop)
+      const loopUV = [];
+      for (let i = 0; i < segU; i++) loopUV.push([i / segU, 0, 0, 1]);       // Top edge L->R
+      for (let r = 0; r < segV; r++) loopUV.push([1, r / segV, 1, 0]);       // Right edge T->B
+      for (let i = segU; i > 0; i--) loopUV.push([i / segU, 1, 0, -1]);      // Bottom edge R->L
+      for (let r = segV; r > 0; r--) loopUV.push([0, r / segV, -1, 0]);      // Left edge B->T
+      loopUV.push([0, 0, 0, 1]);
+
+      const seamBase = positions.length / 3;
+      const seamZSteps = [1.0, 0.25, 0.0, -0.25, -1.0];
+      const seamFlare  = [0.0, 0.0018, 0.0045, 0.0018, 0.0];
+      for (let k = 0; k < loopUV.length; k++) {
+        const [u, v, ox, oy] = loopUV[k];
+        const p = sampleProfile(u, v);
+        for (let rz = 0; rz < seamZSteps.length; rz++) {
+          const flare = seamFlare[rz];
+          positions.push(p[0] + ox * flare, p[1] + oy * flare, p[2] * seamZSteps[rz]);
+          normals.push(ox, oy, seamZSteps[rz] * 0.25);
+          uvs.push(k / loopUV.length, rz / (seamZSteps.length - 1));
+        }
+      }
+      const zLen = seamZSteps.length;
+      for (let k = 0; k < loopUV.length - 1; k++) {
+        for (let rz = 0; rz < zLen - 1; rz++) {
+          const a = seamBase + k * zLen + rz;
+          const b = a + zLen;
+          const c = a + 1;
+          const d = b + 1;
+          indices.push(a, b, c, b, d, c);
+        }
+      }
+      return engine.customMesh(positions, normals, uvs, indices, [-halfW, 0, -halfD], [halfW, 0.445, halfD]);
+    }
+
+    const jerrycanBodyMesh = makeJerrycanBodyMesh();
+    const jerrycanCapMesh = engine.lathe([
+      [0.0, 0.0], [0.032, 0.0], [0.032, 0.012], [0.029, 0.014],
+      [0.029, 0.024], [0.024, 0.027], [0.0, 0.027]
+    ], 16);
+    const jerrycanNozzleMesh = engine.lathe([
+      [0.024, 0.0], [0.024, 0.025], [0.016, 0.055], [0.012, 0.125],
+      [0.010, 0.175], [0.009, 0.18], [0.006, 0.18], [0.008, 0.05]
+    ], 14);
+
+    // Pick-up / Fill / Pour Jerrycans (empty resting cans on ground -> fill at 200L Drum or Car -> pour into Generator!)
+    const restingCans = [];
+    function makePickCanInteract(canRef) {
+      return {
+        getLabel: () => state.heldCan.hasCan
+          ? `🛢 Galão na Mão (${Math.round(state.heldCan.fuel)}%) — Encha no Tambor/Carro ou despeje no motor`
+          : '🛢 Pegar Galão de Gasolina',
+        onInteract: () => {
+          if (state.heldCan.hasCan) {
+            callbacks.onSubtitle && callbacks.onSubtitle(
+              state.heldCan.fuel > 1
+                ? 'Você já carrega um galão cheio! Leve-o até o motor atrás da casa para despejar.'
+                : 'Você já está com um galão vazio! Encha-o no Tambor de Gasolina ou no Carro.'
+            );
+            return;
+          }
+          if (callbacks.canPickupItem && !callbacks.canPickupItem()) {
+            return;
+          }
+          state.heldCan.hasCan = true;
+          state.heldCan.fuel = 0;
+          setTreeVisible(canRef.node, false);
+          if (global.SoundEngine.playSwitchClick) global.SoundEngine.playSwitchClick();
+          callbacks.onInventoryChanged && callbacks.onInventoryChanged();
+          callbacks.onSubtitle && callbacks.onSubtitle('🛢 Você pegou o galão vazio (guardado na mochila)! Encha no Tambor de Gasolina ou no Carro.');
+        }
+      };
+    }
+
+    // 200L Ribbed Steel Gasoline Drum + Rotary Hand Pump near Front-West Yard (-4.4, 11.8)
+    const drumInteract = {
+      getLabel: () => {
+        if (!state.heldCan.hasCan) return '🛢 Tambor de Gasolina 200L (Pegue um galão antes)';
+        if (state.heldCan.fuel >= 99.5) return '⛽ Galão Cheio (100%) — Despeje no motor atrás da casa';
+        return '🛢 Encher Galão com Gasolina (100%)';
+      },
+      onInteract: () => {
+        if (!state.heldCan.hasCan) {
+          callbacks.onSubtitle && callbacks.onSubtitle('Pegue um galão vazio (ao lado do motor atrás da casa ou perto do carro) antes de encher aqui!');
+          return;
+        }
+        if (state.heldCan.fuel >= 99.5) {
+          callbacks.onSubtitle && callbacks.onSubtitle('O galão já está cheio (100%)! Leve até o motor gerador nos fundos da casa.');
+          return;
+        }
+        state.heldCan.fuel = 100;
+        if (global.SoundEngine.playGeneratorRefuel) global.SoundEngine.playGeneratorRefuel(false);
+        callbacks.onInventoryChanged && callbacks.onInventoryChanged();
+        callbacks.onSubtitle && callbacks.onSubtitle('⛽ Galão cheio (100%)! Vá aos fundos da casa e despeje no motor gerador.');
+      }
+    };
+    const drumRoot = engine.addNode({ pos: [-4.4, -0.075, 11.8] });
+    wBox(0, 0.045, 0, 0.92, 0.09, 0.92, 'woodDark', { parent: drumRoot }); // Wooden pallet
+    engine.addNode({ pos: [0, 0.54, 0], mesh: engine.cylinder(0.31, 0.31, 0.90, 22), tex: 'jerrycanBody', color: [0.88, 0.16, 0.13], interactable: drumInteract }, drumRoot);
+    [0.32, 0.76].forEach((ry) => {
+      engine.addNode({ pos: [0, ry, 0], mesh: engine.torus(0.315, 0.014, 22, 8), tex: 'metal', color: [0.20, 0.22, 0.22] }, drumRoot);
+    });
+    wBox(0, 0.54, 0.312, 0.24, 0.18, 0.01, 'jerrycanLabel', { stretchUV: true, parent: drumRoot, interactable: drumInteract });
+    // Rotary hand crank pump & bent steel spout on top of 200L drum
+    engine.addNode({ pos: [-0.08, 1.18, 0], mesh: engine.cylinder(0.022, 0.026, 0.42, 12), tex: 'chromePolished', interactable: drumInteract }, drumRoot);
+    engine.addNode({ pos: [-0.08, 1.36, 0.10], rot: [Math.PI * 0.5, 0, 0], mesh: engine.cylinder(0.014, 0.014, 0.22, 10), tex: 'brassPolished', color: [0.95, 0.76, 0.14] }, drumRoot);
+    engine.addNode({ pos: [0.06, 1.24, 0], mesh: engine.cylinder(0.055, 0.055, 0.08, 14), tex: 'metal', color: [0.22, 0.24, 0.25], interactable: drumInteract }, drumRoot);
+    wBox(0.14, 1.24, 0, 0.14, 0.02, 0.02, 'chromePolished', { rot: [0, 0, 0.4], parent: drumRoot });
+    engine.addCollider(-4.88, -3.92, 11.32, 12.28, { minY: 0, maxY: 1.4, active: true });
+
+    function buildRealisticJerrycan(jx, jy, jz, jrot, opt = {}) {
+      const interact = opt.interactable || genInteract;
+      const bodyTint = opt.tint || [0.92, 0.16, 0.14];
+      const darkSteel = [0.48, 0.09, 0.08];
+      const jc = engine.addNode({ pos: [jx, jy, jz], rot: [0, jrot, 0] });
+
+      // Sculpted steel jerrycan tank body with stamped X-ribs & perimeter weld seam
+      engine.addNode({
+        pos: [0, 0, 0],
+        mesh: jerrycanBodyMesh,
+        tex: 'jerrycanBody',
+        color: bodyTint,
+        interactable: interact
+      }, jc);
+
+      // Top tubular 3-bar NATO carry handle assembly + darkened recessed cradle
+      wBox(-0.048, 0.440, 0, 0.165, 0.016, 0.096, 'metal', { color: darkSteel, parent: jc });
+      [-0.036, 0, 0.036].forEach((hz) => {
+        engine.addNode({
+          pos: [-0.048, 0.466, hz],
+          rot: [0, 0, Math.PI * 0.5],
+          mesh: engine.cylinder(0.009, 0.009, 0.145, 10),
+          tex: 'jerrycanBody',
+          color: bodyTint,
+          interactable: interact
+        }, jc);
+      });
+      // Vertical handle stanchions front & rear
+      [-0.115, 0.018].forEach((hx) => {
+        [-0.036, 0, 0.036].forEach((hz) => {
+          wBox(hx, 0.452, hz, 0.018, 0.030, 0.016, 'jerrycanBody', { color: bodyTint, parent: jc });
+        });
+      });
+
+      // Angled threaded steel filler neck collar + ribbed brass/yellow screw cap
+      const neckPivot = engine.addNode({ pos: [0.105, 0.390, 0], rot: [0, 0, -0.58] }, jc);
+      engine.addNode({ pos: [0, 0.022, 0], mesh: engine.cylinder(0.026, 0.030, 0.045, 14), tex: 'metal', color: [0.22, 0.24, 0.24], interactable: interact }, neckPivot);
+      engine.addNode({ pos: [0, 0.040, 0], mesh: jerrycanCapMesh, tex: 'brassPolished', color: [0.96, 0.78, 0.14], interactable: interact }, neckPivot);
+      // Cap retention collar ring & hinge lug
+      engine.addNode({ pos: [0, 0.014, 0], mesh: engine.torus(0.029, 0.004, 14, 8), tex: 'metal', color: [0.15, 0.16, 0.17] }, neckPivot);
+
+      // Optional articulated black/yellow flexible pour funnel nozzle ('bico')
+      if (opt.hasNozzle) {
+        if (opt.nozzleMounted) {
+          engine.addNode({ pos: [0, 0.055, 0], mesh: jerrycanNozzleMesh, tex: 'brassPolished', color: [0.95, 0.76, 0.12], interactable: interact }, neckPivot);
+        } else {
+          // Clipped neatly along front/side body
+          engine.addNode({ pos: [-0.08, 0.25, 0.095], rot: [0, 0, 0.12], mesh: jerrycanNozzleMesh, tex: 'brassPolished', color: [0.95, 0.76, 0.12] }, jc);
+        }
+      }
+
+      // Crisp yellow/black "GASOLINA 20 LITROS" hazard decal affixed to front & back
+      wBox(0, 0.245,  0.087, 0.148, 0.102, 0.004, 'jerrycanLabel', { stretchUV: true, parent: jc, interactable: interact });
+      wBox(0, 0.245, -0.087, 0.148, 0.102, 0.004, 'jerrycanLabel', { stretchUV: true, parent: jc, interactable: interact });
+      return jc;
+    }
+
+    // 2 Pickable 3D Jerrycans beside the Generator at Back of House + 1 Pickable Jerrycan beside the Car!
+    [
+      [1.18, -0.06, -10.82, -0.35, true,  true,  [0.92, 0.16, 0.13]],
+      [-1.18,-0.06, -10.92,  0.42, true,  false, [0.86, 0.14, 0.12]],
+      [-1.08,-0.075, 17.55, -0.65, true,  true,  [0.94, 0.17, 0.14]]
+    ].forEach(([jx, jy, jz, jrot, hasNoz, nozMounted, tint]) => {
+      const canRef = { node: null };
+      canRef.node = buildRealisticJerrycan(jx, jy, jz, jrot, {
+        hasNozzle: hasNoz,
+        nozzleMounted: nozMounted,
+        interactable: makePickCanInteract(canRef),
+        tint
+      });
+      restingCans.push(canRef);
+    });
+
+    engine.addCollider(-0.92, 0.92, -11.42, -10.22, { minY: 0, maxY: 1.2, active: true });
 
     // --- LIVE DYNAMIC 3D FUEL GAUGE CONTROL PANEL (Canvas-to-WebGL Texture updated in real time!) ---
     const panelGl = engine.gl;
@@ -375,103 +744,120 @@
     engine.textures.generatorPanel = panelTex;
 
     const pCanvas = (typeof document !== 'undefined' && document.createElement) ? document.createElement('canvas') : null;
-    if (pCanvas) { pCanvas.width = 256; pCanvas.height = 256; }
+    if (pCanvas) { pCanvas.width = 512; pCanvas.height = 512; }
     const pCtx = pCanvas && pCanvas.getContext ? pCanvas.getContext('2d') : null;
-    let lastDrawnFuel = -999;
+    let lastPanelSig = '';
 
     function redrawFuelPanel(force = false) {
-      const rounded = Math.round(state.fuel);
-      if (!force && rounded === lastDrawnFuel) return;
-      lastDrawnFuel = rounded;
+      const wRem = Math.round(state.energy);
+      const sig = `${wRem}|${state.currentWatts.toFixed(1)}|${state.activeLoads.map(l => l.name).join(',')}`;
+      if (!force && sig === lastPanelSig) return;
+      lastPanelSig = sig;
       if (!pCtx || !pCanvas) return;
 
-      const w = 256, h = 256;
-      const pct = Math.max(0, Math.min(100, state.fuel));
-      const isOff = pct <= 0.1;
-      const isLow = pct > 0.1 && pct <= 22;
-      const accent = isOff ? '#ff3b30' : (isLow ? '#ffaa2b' : '#45f59c');
+      const w = 512, h = 512;
+      const pct = Math.max(0, Math.min(100, (state.energy / state.maxEnergy) * 100));
+      const isOff = !state.powerOn || state.energy <= 0.1;
+      const isLow = !isOff && pct <= 22;
+      const isIdle = !isOff && state.currentWatts <= 0.001;
+      const accent = isOff ? '#ff3b30' : (isLow ? '#ffaa2b' : (isIdle ? '#5bc8f5' : '#45f59c'));
 
-      pCtx.fillStyle = '#09110e';
+      pCtx.fillStyle = '#070f0c';
       pCtx.fillRect(0, 0, w, h);
       pCtx.strokeStyle = accent;
-      pCtx.lineWidth = 6;
-      pCtx.strokeRect(6, 6, w - 12, h - 12);
+      pCtx.lineWidth = 8;
+      pCtx.strokeRect(8, 8, w - 16, h - 16);
 
-      // Header
+      // Header & Charge Summary
       pCtx.fillStyle = '#d6f5e6';
-      pCtx.font = 'bold 16px monospace';
-      pCtx.fillText('MOTOR GERADOR', 52, 32);
+      pCtx.font = 'bold 26px monospace';
+      pCtx.fillText('PAINEL DE ENERGIA (5000W)', 56, 46);
       pCtx.fillStyle = accent;
-      pCtx.font = 'bold 13px monospace';
-      pCtx.fillText(isOff ? 'SEM ENERGIA!' : (isLow ? 'GASOLINA BAIXA!' : 'ENERGIA ATIVA'), isOff ? 74 : 64, 52);
+      pCtx.font = 'bold 20px monospace';
+      const stTxt = isOff
+        ? 'SEM CARGA - MOTOR APAGADO!'
+        : (isIdle ? 'MODO ESPERA (CONSUMO: 0.0W)' : `CONSUMINDO: ${state.currentWatts.toFixed(1)} W/s`);
+      pCtx.fillText(stTxt, 56, 78);
 
-      // Analog semicircular fuel dial + rotating needle
-      const cx = w * 0.5, cy = 128, r = 56;
-      pCtx.strokeStyle = '#253a32';
-      pCtx.lineWidth = 10;
-      pCtx.beginPath();
-      pCtx.arc(cx, cy, r, Math.PI, Math.PI * 2);
-      pCtx.stroke();
-
-      // Colored active arc
-      pCtx.strokeStyle = accent;
-      pCtx.lineWidth = 10;
-      pCtx.beginPath();
-      pCtx.arc(cx, cy, r, Math.PI, Math.PI + (pct / 100) * Math.PI);
-      pCtx.stroke();
-
-      // E / F labels
-      pCtx.fillStyle = '#ff5247'; pCtx.font = 'bold 14px monospace'; pCtx.fillText('E', cx - r - 18, cy + 4);
-      pCtx.fillStyle = '#45f59c'; pCtx.fillText('F', cx + r + 8, cy + 4);
-
-      // Needle
-      const ang = Math.PI + (pct / 100) * Math.PI;
-      pCtx.strokeStyle = '#ffffff';
-      pCtx.lineWidth = 3.5;
-      pCtx.beginPath();
-      pCtx.moveTo(cx, cy);
-      pCtx.lineTo(cx + Math.cos(ang) * (r - 6), cy + Math.sin(ang) * (r - 6));
-      pCtx.stroke();
+      // Remaining Wattage Bar & Digital Counter
+      pCtx.fillStyle = '#15251f';
+      pCtx.fillRect(32, 98, w - 64, 34);
       pCtx.fillStyle = accent;
-      pCtx.beginPath(); pCtx.arc(cx, cy, 7, 0, Math.PI * 2); pCtx.fill();
+      pCtx.fillRect(34, 100, Math.max(0, (w - 68) * (pct / 100)), 30);
+      pCtx.fillStyle = '#ffffff';
+      pCtx.font = 'bold 22px monospace';
+      pCtx.fillText(`${wRem} W / ${state.maxEnergy} W (${Math.round(pct)}%)`, 108, 122);
 
-      // Big crisp digital percentage readout
-      pCtx.fillStyle = accent;
-      pCtx.font = 'bold 34px monospace';
-      const txt = `${rounded}%`;
-      pCtx.fillText(txt, cx - (txt.length * 10), 174);
+      // Divider
+      pCtx.fillStyle = '#254237';
+      pCtx.fillRect(32, 148, w - 64, 3);
+      pCtx.fillStyle = '#9fd9be';
+      pCtx.font = 'bold 18px monospace';
+      pCtx.fillText('ITENS CONSUMINDO AGORA:', 34, 174);
 
-      // Segmented bar at bottom
-      const segs = 10;
-      const litSegs = Math.ceil((pct / 100) * segs);
-      for (let i = 0; i < segs; i++) {
-        pCtx.fillStyle = i < litSegs ? accent : '#1a2722';
-        pCtx.fillRect(24 + i * 21, 196, 17, 22);
+      if (isOff || state.activeLoads.length === 0) {
+        pCtx.fillStyle = isOff ? '#ff7d75' : '#7ac2df';
+        pCtx.font = 'bold 19px monospace';
+        pCtx.fillText(
+          isOff ? '  • Energia cortada (abasteça nos fundos)' : '  • Nenhum aparelho ligado (0.0 W)',
+          34, 214
+        );
+      } else {
+        let ly = 206;
+        const maxShow = Math.min(state.activeLoads.length, 9);
+        for (let i = 0; i < maxShow; i++) {
+          const item = state.activeLoads[i];
+          pCtx.fillStyle = '#e2f7ec';
+          pCtx.font = '18px monospace';
+          pCtx.fillText(`• ${item.name}`, 36, ly);
+          pCtx.fillStyle = accent;
+          pCtx.font = 'bold 18px monospace';
+          pCtx.fillText(`${item.watts.toFixed(1)} W`, 406, ly);
+          ly += 27;
+        }
+        if (state.activeLoads.length > maxShow) {
+          pCtx.fillStyle = '#9fd9be';
+          pCtx.font = '16px monospace';
+          pCtx.fillText(`  + ${state.activeLoads.length - maxShow} outro(s)...`, 36, ly);
+        }
       }
 
-      pCtx.fillStyle = '#8ec2ad';
-      pCtx.font = '11px monospace';
-      pCtx.fillText('[E] ABASTECER GASOLINA', 48, 238);
+      // Footer breakdown formula hint
+      pCtx.fillStyle = '#254237';
+      pCtx.fillRect(32, 444, w - 64, 2);
+      pCtx.fillStyle = '#7bb89e';
+      pCtx.font = '15px monospace';
+      pCtx.fillText('Luz cômodo: 0.1W | TV: 0.5W | Geladeira: 0.4W', 44, 472);
+      pCtx.fillText('Abastecer no motor nos fundos recarrega até 5000W', 34, 494);
 
       panelGl.bindTexture(panelGl.TEXTURE_2D, panelTex);
       panelGl.texImage2D(panelGl.TEXTURE_2D, 0, panelGl.RGBA, panelGl.RGBA, panelGl.UNSIGNED_BYTE, pCanvas);
     }
 
-    // 3D Control Cabinet + Live Screen + Top Status Beacon Light mounted right beside Generator on wall z = 3.86!
-    wBox(-2.68, 1.48, 3.88, 0.72, 0.76, 0.14, 'metal', { color: [0.22, 0.26, 0.25] });
-    wBox(-2.68, 1.48, 3.96, 0.60, 0.60, 0.02, 'generatorPanel', {
+    const panelInteract = {
+      getLabel: () => state.powerOn
+        ? `📊 Painel: ${Math.round(state.energy)}W restando | Consumo: ${state.currentWatts.toFixed(1)}W`
+        : '🚨 PAINEL: 0W! Abasteça o motor atrás da casa!',
+      onInteract: () => callbacks.onSubtitle && callbacks.onSubtitle(
+        `Painel de Energia: ${Math.round(state.energy)}W de 5000W | Consumo atual: ${state.currentWatts.toFixed(1)}W (${state.activeLoads.length} item(ns) ligado(s)).`
+      )
+    };
+
+    // 3D Control Cabinet + Live Screen + Status Beacon mounted INSIDE THE BEDROOM (East wall x = 2.53, z = -8.95, facing -X!)
+    wBox(2.53, 1.48, -8.95, 0.14, 0.76, 0.72, 'metal', { color: [0.22, 0.26, 0.25] });
+    wBox(2.45, 1.48, -8.95, 0.02, 0.60, 0.60, 'generatorPanel', {
       stretchUV: true,
       emissive: 0.85,
-      interactable: genInteract
+      interactable: panelInteract
     });
     const beaconBulb = engine.addNode({
-      pos: [-2.68, 1.92, 3.89],
+      pos: [2.52, 1.92, -8.95],
       mesh: engine.cylinder(0.045, 0.052, 0.10, 14),
       tex: 'lampGlow',
       color: [0.30, 1.0, 0.58],
       emissive: 0.95
     });
-    const beaconLight = engine.addLight([-2.68, 1.95, 4.18], [0.25, 0.95, 0.55], 3.2, true);
+    const beaconLight = engine.addLight([2.25, 1.92, -8.95], [0.25, 0.95, 0.55], 2.2, true);
     redrawFuelPanel(true);
 
     // =========================================================================
@@ -505,32 +891,1193 @@
       }
     }
 
-    // Updater: Fuel Drain, Engine Vibration/Flywheel, Power Outage Trigger, Live Gauge & Rigged Visitor Animation
-    let timeAcc = 0;
-    function update(dt) {
-      timeAcc += dt;
+    // =========================================================================
+    // 5. RESTORED FULL CENA 2 EXTERIOR YARD (ROAD, BASKETBALL, WALL, CAR,
+    //    FLICKERING STREETLIGHT, FAVELA HILL, GUARITA, GATE & HGP HOSPITAL)
+    // =========================================================================
+    // Dirt road running smoothly from front porch steps (z = 7.4) to HGP gate (z = 29.4)
+    wBox(0, -0.135, 18.4, 3.6, 0.15, 22.0, 'dirtPath', { uvScale: [2, 11] });
+    // Worn gravel road shoulder strips
+    wBox(-1.95, -0.14, 18.4, 0.45, 0.14, 21.8, 'concrete', { color: [0.46, 0.48, 0.42], uvScale: [1, 12] });
+    wBox( 1.95, -0.14, 18.4, 0.45, 0.14, 21.8, 'concrete', { color: [0.46, 0.48, 0.42], uvScale: [1, 12] });
 
-      if (state.powerOn && state.fuel > 0) {
-        state.fuel = Math.max(0, state.fuel - state.fuelDrainRate * dt);
+    // Kickable 3D Basketball on front-left yard
+    const ballMesh = makeSphereMesh(0.15, 18, 12);
+    const ballNode = engine.addNode({
+      pos: [2.25, 0.075, 11.4],
+      mesh: ballMesh,
+      tex: 'basketball',
+      interactable: {
+        getLabel: () => '🏀 Chutar Bola de Basquete',
+        onInteract: () => {
+          const fwd = engine.getForwardDir();
+          ballNode.pos[0] = Math.max(-8.0, Math.min(8.0, ballNode.pos[0] + fwd[0] * 1.4));
+          ballNode.pos[2] = Math.max(9.5, Math.min(27.0, ballNode.pos[2] + fwd[2] * 1.4));
+          ballNode.rot[0] += 0.9;
+          ballNode.rot[2] += 0.7;
+          if (global.SoundEngine.playFootstep) global.SoundEngine.playFootstep('concrete');
+          callbacks.onSubtitle && callbacks.onSubtitle('Você chutou a bola de basquete no gramado úmido.');
+        }
+      }
+    });
+
+    // Concrete wall with "CV" graffiti right of path (x = +4.4, z = 12.8 — screen left from porch!)
+    const graffitiPivot = engine.addNode({ pos: [4.4, -0.075, 12.8], rot: [0, -0.35, 0] });
+    wBox(0, 1.05, 0, 3.6, 2.1, 0.28, 'concrete', { color: [0.68, 0.70, 0.66], parent: graffitiPivot });
+    wBox(0, 1.12, -0.145, 3.2, 1.85, 0.02, 'wallGraffiti', {
+      stretchUV: true,
+      parent: graffitiPivot,
+      interactable: {
+        getLabel: () => 'Examinar Muro Pichado ("CV")',
+        onInteract: () => callbacks.onShowNote && callbacks.onShowNote(
+          'Muro do Beco',
+          'Uma pichação recente em tinta vermelha escorrendo diz "CV". A tinta ainda cheira forte na umidade da noite.'
+        )
+      }
+    });
+    engine.addCollider(2.65, 6.15, 12.0, 13.6, { minY: 0, maxY: 2.2, active: true });
+
+    // =========================================================================
+    // 5B. REALISTIC 3D TREES, SCULPTED 3D BUSHES & MULTI-BLADE MATO MAP-WIDE
+    // =========================================================================
+    function makeOrganicLobeMesh(radius, seed) {
+      const segs = 14, rings = 10;
+      const positions = [], normals = [], uvs = [], indices = [];
+      const verts = [];
+      for (let r = 0; r <= rings; r++) {
+        const v = r / rings;
+        const phi = v * Math.PI;
+        const sinP = Math.sin(phi), cosP = Math.cos(phi);
+        for (let s = 0; s <= segs; s++) {
+          const u = s / segs;
+          const theta = u * Math.PI * 2;
+          const bump = 1.0
+            + 0.17 * Math.sin(phi * 3.0 + seed) * Math.cos(theta * 4.0 + seed * 0.7)
+            + 0.09 * Math.sin(theta * 5.0 - phi * 2.0 + seed * 1.4);
+          const rad = radius * bump;
+          const px = rad * sinP * Math.cos(theta);
+          const py = rad * cosP * 0.86;
+          const pz = rad * sinP * Math.sin(theta);
+          verts.push([px, py, pz]);
+          positions.push(px, py, pz);
+          const nl = Math.hypot(px, py, pz) || 1;
+          normals.push(px / nl, py / nl, pz / nl);
+          uvs.push(u * 2.0, v * 2.0);
+        }
+      }
+      const stride = segs + 1;
+      for (let r = 0; r < rings; r++) {
+        for (let s = 0; s < segs; s++) {
+          const a = r * stride + s, b = a + 1, c = a + stride, d = c + 1;
+          indices.push(a, b, c, b, d, c);
+        }
+      }
+      const maxR = radius * 1.3;
+      return engine.customMesh(positions, normals, uvs, indices, [-maxR, -maxR, -maxR], [maxR, maxR, maxR]);
+    }
+
+    // 32 splayed 3D arched grass & fern weed blades per single WebGL mesh patch!
+    function makeMatoPatchMesh(bladeCount, spreadR, minH, maxH, seed) {
+      const positions = [], normals = [], uvs = [], indices = [];
+      let vIdx = 0;
+      let maxExt = spreadR + 0.4;
+      for (let b = 0; b < bladeCount; b++) {
+        const h1 = Math.abs(Math.sin((b + 1) * 12.9898 + seed * 7.1) * 43758.5453) % 1;
+        const h2 = Math.abs(Math.sin((b + 1) * 78.233 + seed * 3.7) * 19341.321) % 1;
+        const h3 = Math.abs(Math.cos((b + 1) * 39.17 + seed * 5.3) * 28411.17) % 1;
+
+        const rOff = Math.sqrt(h1) * spreadR;
+        const posAng = h2 * Math.PI * 2;
+        const rx = Math.cos(posAng) * rOff;
+        const rz = Math.sin(posAng) * rOff;
+
+        const bh = minH + h3 * (maxH - minH);
+        const leanAng = posAng + (h1 - 0.5) * 2.2;
+        const leanDist = 0.14 + h2 * 0.28;
+        const ldx = Math.cos(leanAng), ldz = Math.sin(leanAng);
+        const sideX = -ldz, sideZ = ldx;
+        const baseW = 0.036 + h1 * 0.024;
+        const midW = baseW * 0.62;
+
+        // Root left/right, mid-arch left/right, sharp blade tip
+        const nx = ldx * 0.45, ny = 0.85, nz = ldz * 0.45;
+        const nl = Math.hypot(nx, ny, nz);
+        const bnx = nx / nl, bny = ny / nl, bnz = nz / nl;
+
+        const p0L = [rx - sideX * baseW, 0.0, rz - sideZ * baseW];
+        const p0R = [rx + sideX * baseW, 0.0, rz + sideZ * baseW];
+        const p1L = [rx + ldx * leanDist * 0.42 - sideX * midW, bh * 0.56, rz + ldz * leanDist * 0.42 - sideZ * midW];
+        const p1R = [rx + ldx * leanDist * 0.42 + sideX * midW, bh * 0.56, rz + ldz * leanDist * 0.42 + sideZ * midW];
+        const p2T = [rx + ldx * leanDist, bh, rz + ldz * leanDist];
+
+        [
+          [p0L, 0, 1], [p0R, 1, 1],
+          [p1L, 0.15, 0.45], [p1R, 0.85, 0.45],
+          [p2T, 0.5, 0]
+        ].forEach(([pt, uu, vv]) => {
+          positions.push(pt[0], pt[1], pt[2]);
+          normals.push(bnx, bny, bnz);
+          uvs.push(uu, vv);
+        });
+        indices.push(vIdx, vIdx + 1, vIdx + 2, vIdx + 1, vIdx + 3, vIdx + 2, vIdx + 2, vIdx + 3, vIdx + 4);
+        vIdx += 5;
+      }
+      return engine.customMesh(positions, normals, uvs, indices, [-maxExt, 0, -maxExt], [maxExt, maxH + 0.1, maxExt]);
+    }
+
+    const lobeMeshA = makeOrganicLobeMesh(0.55, 1.3);
+    const lobeMeshB = makeOrganicLobeMesh(0.46, 4.1);
+    const matoPatchLow  = makeMatoPatchMesh(24, 0.65, 0.28, 0.55, 1.1);
+    const matoPatchTall = makeMatoPatchMesh(30, 0.82, 0.45, 0.96, 2.7);
+
+    // Sculpted 3D Organic Shrub / Bush (clustered organic leaf lobes + woody stems + 3D weed skirt)
+    function buildSculptedBush(bx, bz, sc = 1.0, rotY = 0, opts = {}) {
+      const root = engine.addNode({ pos: [bx, -0.075, bz], rot: [0, rotY, 0] });
+      const col = opts.tint || [0.76, 0.92, 0.72];
+      const interact = opts.interactable || null;
+
+      // Woody inner branches
+      [[-0.12, 0.25], [0.14, -0.22], [0.02, 0.08]].forEach(([dx, dz]) => {
+        engine.addNode({
+          pos: [dx * sc, 0.22 * sc, dz * sc],
+          rot: [dz * 0.6, 0, -dx * 0.6],
+          mesh: engine.cylinder(0.025 * sc, 0.045 * sc, 0.45 * sc, 6),
+          tex: 'treeBark'
+        }, root);
+      });
+
+      // Asymmetric layered foliage leaf lobes (never square boxes!)
+      [
+        [0, 0.48, 0, 1.05, 0.88, 1.02, lobeMeshA],
+        [-0.36, 0.34, 0.18, 0.78, 0.72, 0.82, lobeMeshB],
+        [ 0.38, 0.36, -0.14, 0.82, 0.74, 0.78, lobeMeshB],
+        [ 0.06, 0.38, -0.34, 0.76, 0.70, 0.76, lobeMeshA],
+        [-0.08, 0.68, 0.10, 0.72, 0.66, 0.72, lobeMeshB]
+      ].forEach(([lx, ly, lz, sx, sy, sz, mesh]) => {
+        engine.addNode({
+          pos: [lx * sc, ly * sc, lz * sc],
+          scale: [sx * sc, sy * sc, sz * sc],
+          mesh,
+          tex: 'foliageLeaf',
+          color: col,
+          interactable: interact
+        }, root);
+      });
+
+      // Splayed 3D wild grass & fern tufts around the base of the bush
+      engine.addNode({
+        pos: [0, 0, 0],
+        scale: [sc * 0.95, sc * 0.95, sc * 0.95],
+        mesh: matoPatchLow,
+        tex: 'matoBlades',
+        color: col,
+        doubleSided: true
+      }, root);
+
+      if (opts.collide) {
+        engine.addCollider(bx - 0.55 * sc, bx + 0.55 * sc, bz - 0.55 * sc, bz + 0.55 * sc, { minY: 0, maxY: 1.2 * sc, active: true });
+      }
+      return root;
+    }
+
+    // Realistic Multi-Limb 3D Tree (root buttresses, tapered gnarled trunk, spreading limbs, multi-lobe canopy & root mato)
+    function buildRealisticTree(tx, tz, s = 1.0, rotY = 0, tint = [0.74, 0.90, 0.70]) {
+      const tr = engine.addNode({ pos: [tx, -0.075, tz], rot: [0, rotY, 0] });
+
+      // 4 flared root buttresses anchoring trunk cleanly into soil
+      for (let ri = 0; ri < 4; ri++) {
+        const ra = (ri / 4) * Math.PI * 2 + 0.35;
+        engine.addNode({
+          pos: [Math.cos(ra) * 0.22 * s, 0.24 * s, Math.sin(ra) * 0.22 * s],
+          rot: [Math.sin(ra) * 0.65, 0, -Math.cos(ra) * 0.65],
+          mesh: engine.cylinder(0.05 * s, 0.12 * s, 0.58 * s, 7),
+          tex: 'treeBark'
+        }, tr);
+      }
+
+      // Main lower trunk + slightly tilted upper main stem
+      engine.addNode({ pos: [0, 1.25 * s, 0], mesh: engine.cylinder(0.16 * s, 0.25 * s, 2.55 * s, 10), tex: 'treeBark' }, tr);
+      engine.addNode({ pos: [0.08 * s, 2.95 * s, -0.04 * s], rot: [0.06, 0, -0.10], mesh: engine.cylinder(0.10 * s, 0.16 * s, 1.35 * s, 9), tex: 'treeBark' }, tr);
+
+      // 4 spreading primary branches & upper forks
+      const branches = [
+        [ 0.58, 3.05,  0.32,  0.38, -0.72, 1.55],
+        [-0.62, 2.90, -0.28, -0.32,  0.76, 1.50],
+        [-0.22, 3.25,  0.60,  0.74,  0.28, 1.40],
+        [ 0.24, 3.35, -0.58, -0.70, -0.24, 1.42]
+      ];
+      branches.forEach(([bx, by, bz, rx, rz, blen]) => {
+        engine.addNode({
+          pos: [bx * s, by * s, bz * s],
+          rot: [rx, 0, rz],
+          mesh: engine.cylinder(0.045 * s, 0.095 * s, blen * s, 7),
+          tex: 'treeBark'
+        }, tr);
+      });
+
+      // Volumetric multi-cluster leafy crown (7 overlapping organic lobes)
+      [
+        [ 0.10, 4.35,  0.00, 2.25, 1.75, 2.20, lobeMeshA],
+        [ 1.05, 3.65,  0.55, 1.75, 1.40, 1.70, lobeMeshB],
+        [-1.08, 3.55, -0.45, 1.78, 1.38, 1.72, lobeMeshA],
+        [-0.38, 3.85,  1.05, 1.68, 1.35, 1.65, lobeMeshB],
+        [ 0.42, 3.92, -1.02, 1.68, 1.32, 1.65, lobeMeshA],
+        [ 0.02, 4.95,  0.06, 1.55, 1.35, 1.50, lobeMeshB],
+        [-0.55, 3.20,  0.58, 1.30, 1.05, 1.25, lobeMeshA]
+      ].forEach(([cx, cy, cz, sx, sy, sz, mesh]) => {
+        engine.addNode({
+          pos: [cx * s, cy * s, cz * s],
+          scale: [sx * s, sy * s, sz * s],
+          mesh,
+          tex: 'foliageLeaf',
+          color: tint
+        }, tr);
+      });
+
+      // Dense ring of 3D wild grass / fern weeds at the tree roots
+      engine.addNode({
+        pos: [0, 0, 0],
+        scale: [1.15 * s, 1.0 * s, 1.15 * s],
+        mesh: matoPatchTall,
+        tex: 'matoBlades',
+        color: tint,
+        doubleSided: true
+      }, tr);
+
+      engine.addCollider(tx - 0.30 * s, tx + 0.30 * s, tz - 0.30 * s, tz + 0.30 * s, { minY: 0, maxY: 3.0, active: true });
+      return tr;
+    }
+
+    // Dense Impenetrable 3D Forest surrounding the house & clearing (52 multi-row 3D trees + blocking colliders!)
+    [
+      // Inner West Forest Wall (x = -11.4 .. -12.8, dense 3.4m spacing)
+      [-11.8, -13.4, 1.15, 0.2, [0.72, 0.90, 0.68]], [-12.2, -10.0, 1.24, 1.4, [0.68, 0.86, 0.65]],
+      [-11.6,  -6.6, 1.12, 2.7, [0.76, 0.94, 0.72]], [-12.3,  -3.2, 1.26, 3.9, [0.70, 0.88, 0.68]],
+      [-11.7,   0.2, 1.18, 5.1, [0.74, 0.92, 0.70]], [-12.4,   3.6, 1.28, 0.8, [0.68, 0.85, 0.64]],
+      [-11.6,   7.0, 1.14, 2.1, [0.76, 0.94, 0.72]],
+      // Outer Deep West Forest Row (x = -14.8 .. -17.6)
+      [-15.2, -14.8, 1.32, 1.1, [0.66, 0.84, 0.62]], [-16.5, -11.4, 1.36, 4.3, [0.68, 0.86, 0.64]],
+      [-15.0,  -7.8, 1.30, 2.4, [0.70, 0.88, 0.68]], [-17.2,  -4.2, 1.38, 5.6, [0.65, 0.82, 0.60]],
+      [-15.4,  -0.6, 1.28, 3.2, [0.72, 0.90, 0.68]], [-16.8,   3.2, 1.35, 0.9, [0.68, 0.86, 0.64]],
+      [-15.2,   7.2, 1.30, 4.8, [0.70, 0.88, 0.66]],
+
+      // Front-West Impenetrable Forest Flank (x = -9.0 .. -17.0, z = 10.2 .. 27.6)
+      [ -9.4,  10.6, 1.16, 1.7, [0.74, 0.92, 0.70]], [-10.0,  14.2, 1.24, 3.5, [0.68, 0.86, 0.65]],
+      [ -9.2,  17.8, 1.20, 0.6, [0.72, 0.90, 0.68]], [ -9.8,  21.4, 1.26, 2.9, [0.70, 0.88, 0.66]],
+      [ -9.4,  25.0, 1.22, 4.4, [0.68, 0.86, 0.64]],
+      [-13.4,  12.2, 1.32, 5.2, [0.66, 0.84, 0.62]], [-14.8,  16.4, 1.38, 1.9, [0.68, 0.86, 0.64]],
+      [-13.6,  20.6, 1.30, 3.8, [0.70, 0.88, 0.66]], [-14.4,  24.8, 1.34, 0.3, [0.66, 0.84, 0.62]],
+
+      // Dense Back / North Forest Wall behind House & Generator (z = -13.6 .. -17.2)
+      [ -9.4, -14.0, 1.22, 2.2, [0.70, 0.88, 0.66]], [ -6.2, -14.2, 1.26, 4.1, [0.68, 0.86, 0.64]],
+      [ -3.0, -14.0, 1.18, 0.9, [0.74, 0.92, 0.70]], [  0.2, -14.3, 1.24, 3.1, [0.72, 0.90, 0.68]],
+      [  3.4, -14.0, 1.20, 5.4, [0.74, 0.92, 0.70]], [  6.6, -14.2, 1.28, 1.6, [0.68, 0.86, 0.65]],
+      [  9.6, -13.9, 1.22, 3.7, [0.70, 0.88, 0.68]],
+      // Second deep back row
+      [-11.2, -16.6, 1.36, 0.5, [0.66, 0.84, 0.62]], [ -7.8, -16.8, 1.34, 2.9, [0.68, 0.86, 0.64]],
+      [ -4.6, -16.6, 1.30, 4.6, [0.66, 0.84, 0.62]], [ -1.4, -16.9, 1.35, 1.3, [0.68, 0.86, 0.64]],
+      [  2.0, -16.7, 1.32, 3.9, [0.66, 0.84, 0.62]], [  5.4, -16.8, 1.36, 5.8, [0.68, 0.86, 0.64]],
+      [  8.8, -16.5, 1.32, 2.1, [0.66, 0.84, 0.62]],
+
+      // Inner East Forest Wall (x = +10.8 .. +12.2, dense spacing)
+      [ 11.2, -10.8, 1.22, 1.5, [0.72, 0.90, 0.68]], [ 11.6,  -7.2, 1.26, 3.8, [0.68, 0.86, 0.64]],
+      [ 11.0,  -3.6, 1.16, 0.4, [0.74, 0.92, 0.70]], [ 11.8,   0.0, 1.24, 2.7, [0.70, 0.88, 0.68]],
+      [ 11.1,   3.6, 1.18, 4.9, [0.76, 0.94, 0.72]], [ 11.7,   7.2, 1.25, 1.2, [0.70, 0.88, 0.66]],
+      // Outer Deep East Forest Row & Front-East Forest Flank (x = +8.8 .. +16.6)
+      [ 14.8,  -9.2, 1.35, 4.2, [0.66, 0.84, 0.62]], [ 15.8,  -4.4, 1.34, 1.8, [0.68, 0.86, 0.64]],
+      [ 14.6,   0.8, 1.30, 5.5, [0.68, 0.86, 0.64]], [ 16.0,   5.6, 1.36, 2.6, [0.66, 0.84, 0.62]],
+      [  8.8,  10.8, 1.16, 3.1, [0.74, 0.92, 0.70]], [  9.6,  14.8, 1.22, 0.7, [0.70, 0.88, 0.66]],
+      [  8.9,  18.8, 1.20, 4.5, [0.72, 0.90, 0.68]], [  9.4,  22.8, 1.24, 2.0, [0.68, 0.86, 0.64]],
+      [ 13.8,  13.0, 1.32, 5.1, [0.66, 0.84, 0.62]], [ 14.6,  19.2, 1.34, 1.4, [0.68, 0.86, 0.64]]
+    ].forEach(([tx, tz, sc, rot, tint]) => buildRealisticTree(tx, tz, sc, rot, tint));
+
+    // Continuous Impenetrable Forest Colliders + Pitch-Opaque Thicket Backdrop & Barrier Logs (zero see-through even with flashlight!)
+    engine.addCollider(-22.0, -10.8, -19.0, 29.0, { minY: 0, maxY: 3.5, active: true }); // West forest
+    engine.addCollider( 10.0,  22.0, -19.0, 29.0, { minY: 0, maxY: 3.5, active: true }); // East forest
+    engine.addCollider(-11.5,  10.8, -20.0, -13.1,{ minY: 0, maxY: 3.5, active: true }); // North/Back forest
+    engine.addCollider(-11.2,  -8.2,   9.6, 29.0, { minY: 0, maxY: 3.5, active: true }); // Front-West woods flank
+    engine.addCollider(  7.6,  10.5,   9.6, 29.0, { minY: 0, maxY: 3.5, active: true }); // Front-East woods flank
+
+    // Pitch-dark solid undergrowth/foliage curtain behind inner trunks so nothing is visible behind the trees even under direct flashlight!
+    const darkThicketCol = [0.05, 0.08, 0.05];
+    wBox(-12.2, 3.0, -1.8, 0.9, 6.4, 24.8, 'foliageLeaf', { color: darkThicketCol, uvScale: [12, 3] }); // West thicket wall
+    wBox( 11.4, 3.0, -1.8, 0.9, 6.4, 24.8, 'foliageLeaf', { color: darkThicketCol, uvScale: [12, 3] }); // East thicket wall
+    wBox( -0.3, 3.0,-14.3, 24.8, 6.4, 0.9, 'foliageLeaf', { color: darkThicketCol, uvScale: [12, 3] }); // Back thicket wall
+    wBox( -9.8, 3.0, 18.8, 0.9, 6.4, 20.5, 'foliageLeaf', { color: darkThicketCol, uvScale: [10, 3] }); // Front-West thicket wall
+    wBox(  9.1, 3.0, 18.8, 0.9, 6.4, 20.5, 'foliageLeaf', { color: darkThicketCol, uvScale: [10, 3] }); // Front-East thicket wall
+
+    // Visual Impassable Barrier Effect: fallen mossy logs, thorny bramble timber & crisscrossed forest stakes between inner trunks!
+    function addForestBarrierLog(x, z, rotY, len) {
+      engine.addNode({ pos: [x, 0.22, z], rot: [Math.PI * 0.5, rotY, 0.05], mesh: engine.cylinder(0.14, 0.17, len, 8), tex: 'treeBark', color: [0.38, 0.34, 0.30] });
+      [-len * 0.3, 0, len * 0.3].forEach((off) => {
+        const sx = x + Math.sin(rotY) * off;
+        const sz = z + Math.cos(rotY) * off;
+        engine.addNode({ pos: [sx, 0.45, sz], rot: [0.22, rotY, -0.28], mesh: engine.cylinder(0.03, 0.06, 1.05, 6), tex: 'treeBark', color: [0.35, 0.30, 0.26] });
+        engine.addNode({ pos: [sx, 0.45, sz], rot: [-0.22, rotY, 0.28], mesh: engine.cylinder(0.03, 0.06, 1.05, 6), tex: 'treeBark', color: [0.35, 0.30, 0.26] });
+      });
+    }
+    [
+      [-11.0, -9.5, 0.05, 4.2], [-11.0, -2.5, -0.04, 4.4], [-11.0, 4.8, 0.06, 4.2],
+      [-8.5, 13.5, 0.04, 4.2],  [-8.5, 20.2, -0.05, 4.4],  [-8.5, 26.2, 0.02, 3.6],
+      [-5.5, -13.3, Math.PI * 0.5, 4.4], [0.2, -13.3, Math.PI * 0.5, 4.6], [5.8, -13.3, Math.PI * 0.5, 4.4],
+      [10.2, -8.5, 0.04, 4.2],  [10.2, -1.2, -0.06, 4.4],  [10.2, 5.5, 0.05, 4.0],
+      [7.9, 13.0, -0.03, 4.0],  [7.9, 20.0, 0.04, 4.2],    [7.9, 26.0, -0.04, 3.6]
+    ].forEach(([lx, lz, ry, ll]) => addForestBarrierLog(lx, lz, ry, ll));
+
+    // Additional overlapping mid-gap dark foliage lobes so NO gaps appear between trees even under direct flashlight beam!
+    [
+      [-11.5, -11.6], [-11.5, -4.8], [-11.5, 2.0], [-11.4, 8.6], [-9.1, 12.4], [-9.1, 19.6], [-9.1, 26.6],
+      [-7.8, -13.6], [-1.6, -13.6], [5.0, -13.6], [10.6, -12.4], [10.6, -5.4], [10.6, 1.8],
+      [10.6, 8.2], [8.5, 12.8], [8.5, 20.8], [8.5, 26.8]
+    ].forEach(([fx, fz]) => {
+      engine.addNode({ pos: [fx, 1.15, fz], scale: [1.8, 2.1, 1.8], mesh: lobeMeshA, tex: 'foliageLeaf', color: [0.09, 0.14, 0.09] });
+      engine.addNode({ pos: [fx, 2.45, fz], scale: [1.9, 1.8, 1.9], mesh: lobeMeshB, tex: 'foliageLeaf', color: [0.07, 0.11, 0.07] });
+    });
+
+    // Sculpted 3D Roadside Bushes & Shrubs around the House Perimeter, Forest Edge & Yard (NO square boxes!)
+    [
+      [-5.6, 10.6, 1.05, 0.3], [-6.2, 14.4, 1.22, 1.7], [-5.2, 20.6, 1.15, 2.9],
+      [ 3.8, 16.8, 1.18, 4.1], [ 4.5, 22.0, 1.28, 0.9], [-7.4, 18.0, 1.30, 3.3],
+      // Dense perimeter shrubs lining the impenetrable tree wall around all 4 sides
+      [-10.6,  7.4, 1.12, 0.9], [-10.7,  3.2, 1.18, 2.1], [-10.6, -1.2, 1.15, 4.4],
+      [-10.7, -5.6, 1.22, 1.5], [-10.6, -9.8, 1.18, 3.8], [-10.4,-12.8, 1.20, 0.4],
+      [ -7.4,-12.9, 1.15, 1.8], [ -4.4,-13.0, 1.10, 3.2], [  4.4,-13.0, 1.14, 5.0],
+      [  7.6,-12.9, 1.18, 2.4], [  9.8,-10.2, 1.16, 1.4], [  9.9, -5.8, 1.20, 3.7],
+      [  9.8, -1.6, 1.12, 5.1], [  9.9,  2.8, 1.16, 0.6], [  9.8,  6.8, 1.14, 2.9],
+      [ -7.6, 12.2, 1.24, 2.7], [ -7.8, 23.4, 1.28, 1.3], [  7.2, 12.6, 1.20, 4.1],
+      [  7.2, 19.6, 1.26, 0.8], [  6.8, 25.8, 1.24, 3.4], [-7.6, 26.2, 1.22, 3.8]
+    ].forEach(([bx, bz, sc, rot]) => buildSculptedBush(bx, bz, sc, rot, { collide: true }));
+
+    // Searchable sculpted 3D Bush under Headlights + Entrance Mato hiding the HGP Padlock Key!
+    let bushSearched = false;
+    buildSculptedBush(1.85, 20.4, 1.08, 0.65, {
+      collide: true,
+      tint: [0.85, 1.0, 0.78],
+      interactable: {
+        getLabel: () => bushSearched ? 'Arbusto Iluminado (Nada Restante)' : 'Vasculhar Arbusto sob o Farol',
+        onInteract: () => {
+          bushSearched = true;
+          callbacks.onShowNote && callbacks.onShowNote(
+            'Arbusto à Beira da Estrada',
+            'Você encontra pegadas fundas de bota na lama, apontando direto para o portão do Hospital Geral de Urgência — e um crachá caído.'
+          );
+        }
+      }
+    });
+
+    // Mato near HGP Gate Entrance (1.68, 26.8) hiding the Brass Padlock Key!
+    const entranceBush = buildSculptedBush(1.68, 26.8, 0.96, 0.35, {
+      collide: true,
+      tint: [0.78, 0.96, 0.72],
+      interactable: {
+        getLabel: () => state.keyFound
+          ? 'Mato Perto da Entrada (Já Vasculhado)'
+          : '🔑 Vasculhar Mato Perto da Entrada do HGP',
+        onInteract: () => {
+          if (state.keyFound) {
+            callbacks.onSubtitle && callbacks.onSubtitle('Você já pegou a chave do portão escondida aqui no mato.');
+            return;
+          }
+          if (callbacks.onFindGateKey) {
+            if (!callbacks.onFindGateKey()) return;
+          }
+          state.keyFound = true;
+          keyGlintNode.visible = false;
+        }
+      }
+    });
+    const keyGlintNode = wBox(0.08, 0.22, -0.18, 0.08, 0.02, 0.14, 'brassPolished', {
+      emissive: 0.45,
+      parent: entranceBush
+    });
+
+    // Overgrown 3D Tall Wild Grass & Weed Clumps ('mato') Blanket Across the Entire Map!
+    [
+      // Along dirt road shoulders (z = 8.5 .. 28.5)
+      [-2.5,  8.8, 1.1, 0.4, true],  [ 2.5,  8.9, 1.0, 1.9, false],
+      [-2.6, 10.6, 1.2, 2.3, true],  [ 2.7, 10.4, 1.1, 0.8, true],
+      [-2.5, 12.6, 1.0, 3.7, false], [ 2.8, 12.8, 1.2, 1.4, true],
+      [-2.8, 14.8, 1.1, 4.5, true],  [ 2.6, 14.6, 1.2, 2.9, true],
+      [-2.7, 17.6, 1.0, 0.2, false], [ 2.7, 17.4, 1.1, 3.6, true],
+      [-2.6, 19.6, 1.2, 5.1, true],  [ 2.8, 19.2, 1.0, 1.2, false],
+      [-2.7, 22.0, 1.2, 2.0, true],  [ 2.7, 22.2, 1.2, 4.3, true],
+      [-2.6, 24.4, 1.1, 0.9, true],  [ 3.2, 25.0, 1.2, 2.7, true],
+      [-2.6, 26.2, 1.0, 3.9, false], [ 2.8, 27.6, 1.2, 1.5, true],
+      // Hugging outer edges of House Concrete Sidewalks (West, North/Back around generator, East, South)!
+      [-10.1,  8.0, 1.1, 0.5, true], [-10.2,  5.2, 1.2, 2.1, true], [-10.1,  2.2, 1.1, 4.2, false],
+      [-10.2, -1.0, 1.2, 1.3, true], [-10.1, -4.4, 1.2, 3.4, true], [-10.2, -7.8, 1.1, 5.2, false],
+      [-10.1,-11.2, 1.2, 0.8, true], [-8.2, -13.0, 1.2, 2.8, true], [-5.4, -13.1, 1.2, 4.7, true],
+      [-2.8, -13.0, 1.1, 1.6, false],[ 2.8, -13.0, 1.2, 3.2, true], [ 5.6, -13.1, 1.2, 0.3, true],
+      [ 8.4, -13.0, 1.1, 2.4, false],[ 9.6, -10.8, 1.2, 4.9, true], [ 9.7,  -7.2, 1.1, 1.8, true],
+      [ 9.6,  -3.8, 1.2, 3.5, true], [ 9.7,   0.0, 1.1, 0.6, false],[ 9.6,   3.6, 1.2, 2.9, true],
+      [ 9.7,   7.2, 1.1, 5.4, true], [-6.8,   9.4, 1.1, 1.1, true], [-3.8,   9.4, 1.0, 3.3, false],
+      [ 3.6,   9.4, 1.1, 4.6, true], [ 6.8,   9.4, 1.2, 0.9, true],
+      // Open lawn & forest edge mato patches
+      [-6.8, 12.2, 1.3, 1.7, true], [-8.8, 14.8, 1.4, 3.8, true], [-7.5, 19.8, 1.3, 0.4, true],
+      [-9.5, 24.0, 1.4, 2.5, true], [-5.2, 24.5, 1.2, 4.1, false],[-8.2, 27.8, 1.3, 1.2, true],
+      [ 5.6, 10.8, 1.2, 2.9, true], [ 6.8, 15.6, 1.4, 5.0, true], [ 5.8, 19.6, 1.3, 0.7, true],
+      [ 7.6, 22.8, 1.4, 3.3, true], [ 5.4, 25.8, 1.2, 1.8, false],[ 7.8, 27.6, 1.3, 4.4, true],
+      [-13.5, -8.5, 1.4, 2.2, true],[-14.2,  0.5, 1.5, 4.6, true],[-13.8,  7.2, 1.4, 1.1, true],
+      [-12.2, 16.2, 1.5, 3.0, true],[ 12.8, -6.5, 1.4, 0.8, true],[ 13.4,  1.2, 1.5, 2.6, true],
+      [ 12.5,  8.2, 1.4, 4.9, true],[ 13.2, 17.8, 1.5, 1.4, true]
+    ].forEach(([mx, mz, msc, mrot, isTall], idx) => {
+      const shade = (idx % 3 === 0) ? [0.76, 0.92, 0.70] : ((idx % 2 === 0) ? [0.85, 0.96, 0.76] : [0.68, 0.86, 0.64]);
+      engine.addNode({
+        pos: [mx, -0.075, mz],
+        rot: [0, mrot, 0],
+        scale: [msc, msc, msc],
+        mesh: isTall ? matoPatchTall : matoPatchLow,
+        tex: 'matoBlades',
+        color: shade,
+        doubleSided: true
+      });
+    });
+
+    // Real 3D Car (CarModelAsset) parked off the dirt road, rear 3/4 to house, headlights aimed at road/bush!
+    const carRoot = engine.addNode({ pos: [-2.55, -0.075, 16.5], rot: [0, Math.PI + 0.42, 0] });
+    const carHeadlightMats = [];
+    const carHeadlightNodes = [];
+    if (global.CarModelAsset && global.CarModelAsset.buildMeshes) {
+      const carParts = global.CarModelAsset.buildMeshes(engine);
+      carParts.forEach((p) => {
+        const isHeadlight = p.mat === 'right_front_light' || p.mat === 'left_front_light';
+        const node = engine.addNode({
+          pos: [0, 0, 0],
+          mesh: p.mesh,
+          tex: p.tex,
+          color: p.color,
+          emissive: isHeadlight ? 0.95 : (p.emissive || 0)
+        }, carRoot);
+        if (isHeadlight) {
+          carHeadlightNodes.push(node);
+          carHeadlightMats.push(p);
+        }
+      });
+    } else {
+      wBox(0, 0.72, 0, 1.9, 1.3, 4.2, 'carPaint', { parent: carRoot });
+    }
+    engine.addCollider(-3.85, -1.20, 14.3, 18.7, { minY: 0, maxY: 1.5, active: true });
+
+    const carHeadlightLight = engine.addLight([-0.25, 0.72, 19.6], [0.95, 0.98, 0.85], 11.5, true);
+    let carSiphoned = false;
+    const carInteract = {
+      getLabel: () => {
+        if (state.heldCan.hasCan && state.heldCan.fuel < 99.5 && !carSiphoned) {
+          return '⛽ Sifonar Gasolina do Carro (Encher Galão 100%)';
+        }
+        return state.carHeadlightsOn ? '🚗 Carro: Desligar Faróis' : '🚗 Carro: Ligar Faróis';
+      },
+      onInteract: () => {
+        if (state.heldCan.hasCan && state.heldCan.fuel < 99.5 && !carSiphoned) {
+          carSiphoned = true;
+          state.heldCan.fuel = 100;
+          if (global.SoundEngine.playGeneratorRefuel) global.SoundEngine.playGeneratorRefuel(false);
+          callbacks.onInventoryChanged && callbacks.onInventoryChanged();
+          callbacks.onSubtitle && callbacks.onSubtitle('⛽ Você sifonou gasolina do tanque do carro! Galão cheio (100%) — leve até o motor atrás da casa.');
+          return;
+        }
+        state.carHeadlightsOn = !state.carHeadlightsOn;
+        carHeadlightLight.enabled = state.carHeadlightsOn;
+        for (const hn of carHeadlightNodes) hn.emissive = state.carHeadlightsOn ? 0.95 : 0.0;
+        if (global.SoundEngine.playSwitchClick) global.SoundEngine.playSwitchClick();
+        callbacks.onSubtitle && callbacks.onSubtitle(
+          state.carHeadlightsOn ? 'Os faróis do carro iluminam a estrada de terra.' : 'Você apagou os faróis do carro.'
+        );
+      }
+    };
+    // Invisible interact hitboxes around car doors, hood & trunk
+    wBox(0, 0.75, 0, 1.85, 1.15, 4.0, 'metal', { parent: carRoot, noDraw: true, interactable: carInteract });
+    wBox(0, 0.75, 1.75, 1.6, 0.9, 0.9, 'metal', {
+      parent: carRoot,
+      noDraw: true,
+      interactable: {
+        getLabel: () => 'Inspecionar Porta-malas do Carro',
+        onInteract: () => callbacks.onSubtitle && callbacks.onSubtitle('O porta-malas está trancado. Há um galão reserva de gasolina logo ao lado.')
+      }
+    });
+
+    // Flickering Utility Pole Streetlight + Power Lines + Curfew Poster
+    const poleX = 2.45, poleZ = 24.5;
+    engine.addNode({
+      pos: [poleX, 3.55, poleZ],
+      mesh: engine.cylinder(0.11, 0.145, 7.25, 12),
+      tex: 'concrete',
+      color: [0.46, 0.48, 0.44]
+    });
+    engine.addCollider(poleX - 0.25, poleX + 0.25, poleZ - 0.25, poleZ + 0.25, { minY: 0, maxY: 4.0, active: true });
+    // Wooden crossarm + insulators + overhead power lines
+    wBox(poleX, 6.75, poleZ, 1.5, 0.10, 0.10, 'woodDark', { color: [0.65, 0.52, 0.40] });
+    wBox(-2.0, 6.90, poleZ - 4.0, 0.03, 0.03, 18.0, 'metal', { rot: [0.06, -0.32, 0], color: [0.08, 0.08, 0.08] });
+    wBox( 6.8, 6.85, poleZ + 2.5, 9.2, 0.03, 0.03, 'metal', { rot: [0, -0.24, -0.05], color: [0.08, 0.08, 0.08] });
+    // Projecting luminaire arm over the dirt road + flickering bulb
+    wBox(poleX - 0.48, 6.32, poleZ, 0.96, 0.08, 0.08, 'metal', { color: [0.35, 0.38, 0.36] });
+    wBox(poleX - 0.88, 6.24, poleZ, 0.32, 0.10, 0.22, 'metal', { color: [0.22, 0.25, 0.24] });
+    const streetLampBulb = wBox(poleX - 0.88, 6.16, poleZ, 0.24, 0.06, 0.16, 'lampGlow', {
+      color: [1.0, 0.90, 0.68],
+      emissive: 0.90
+    });
+    const streetLampLight = engine.addLight([poleX - 0.88, 5.95, poleZ], [1.0, 0.86, 0.60], 13.5, true);
+
+    // Pasted Curfew Notice Poster on the utility pole
+    wBox(poleX - 0.145, 1.52, poleZ - 0.04, 0.02, 0.44, 0.32, 'warningSign', {
+      stretchUV: true,
+      interactable: {
+        getLabel: () => 'Ler Cartaz no Poste (Aviso)',
+        onInteract: () => callbacks.onShowNote && callbacks.onShowNote(
+          'AVISO DE TOQUE DE RECOLHER — HGP URGÊNCIA',
+          'POR DETERMINAÇÃO DO HOSPITAL GERAL DE URGÊNCIA (PORTE III): Permaneçam em suas residências após o escurecer. Não abram portas para desconhecidos. Racionem gasolina dos geradores.'
+        )
+      }
+    });
+
+    // Neighboring Casebre & Favela Hillside on East Slope (+X — screen left from porch!)
+    wBox(14.5, 1.15, 31.5, 13.5, 2.5, 13.0, 'grassDark', { color: [0.16, 0.26, 0.16], uvScale: [5, 5] });
+    [
+      [10.2, 2.8, 28.5, 4.4, 3.2, 4.2],
+      [14.2, 3.9, 31.5, 4.8, 3.6, 4.6],
+      [11.6, 4.9, 34.8, 5.2, 3.8, 4.4]
+    ].forEach(([fx, fy, fz, fw, fh, fd]) => {
+      wBox(fx, fy, fz, fw, fh, fd, 'favelaWall', { uvScale: [2, 2] });
+      wBox(fx, fy + fh * 0.5 + 0.08, fz, fw + 0.25, 0.16, fd + 0.25, 'metal', { color: [0.24, 0.22, 0.20] });
+      wBox(fx - 0.8, fy + 0.25, fz - fd * 0.5 - 0.02, 0.75, 0.65, 0.03, 'windowGlowGreen', { stretchUV: true, emissive: 0.42 });
+      wBox(fx + 0.8, fy + 0.25, fz - fd * 0.5 - 0.02, 0.75, 0.65, 0.03, 'windowGlowGreen', { stretchUV: true, emissive: 0.36 });
+    });
+
+    // Hollow Exposed-Brick Guarita ("só no tijolo"), Ornate Window & Guard Peeking Through the Window!
+    wBox(-3.3, -0.03, 27.6, 2.30, 0.09, 2.20, 'redBrick', { uvScale: [3, 3] }); // Brick floor
+    wBox(-4.35, 1.40, 27.6, 0.20, 2.80, 2.20, 'redBrick', { uvScale: [3, 3], collide: true }); // West brick wall
+    wBox(-2.25, 1.40, 27.6, 0.20, 2.80, 2.20, 'redBrick', { uvScale: [3, 3], collide: true }); // East brick wall
+    wBox(-3.3, 1.40, 28.60, 2.30, 2.80, 0.20, 'redBrick', { uvScale: [3, 3], collide: true }); // South back brick wall
+    // Front Brick Wall split around Ornate Window Cutout [x: -3.98..-2.62, y: 1.05..2.12] at z = 26.60
+    wBox(-4.215, 1.40, 26.60, 0.47, 2.80, 0.20, 'redBrick', { uvScale: [1, 3], collide: true });
+    wBox(-2.385, 1.40, 26.60, 0.47, 2.80, 0.20, 'redBrick', { uvScale: [1, 3], collide: true });
+    wBox(-3.30,  0.525, 26.60, 1.36, 1.05, 0.20, 'redBrick', { uvScale: [2, 1], collide: true });
+    wBox(-3.30,  2.46,  26.60, 1.36, 0.68, 0.20, 'redBrick', { uvScale: [2, 1], collide: true });
+    // Exposed brick corner pilasters + stepped brick parapet roof (100% brick!)
+    [[-4.42, 26.52], [-2.18, 26.52], [-4.42, 28.68], [-2.18, 28.68]].forEach(([bx, bz]) => {
+      wBox(bx, 1.40, bz, 0.20, 2.95, 0.20, 'redBrick', { uvScale: [1, 3], color: [0.88, 0.84, 0.80] });
+    });
+    wBox(-3.3, 2.86, 27.6, 2.55, 0.22, 2.45, 'redBrick', { uvScale: [3, 3], color: [0.92, 0.88, 0.84] });
+
+    const guaritaInteract = {
+      getLabel: () => state.keyFound
+        ? '🪟 Cortina Fechada — O vigia já foi embora'
+        : '👁 Falar com o Vigia (Espiando na Janela da Guarita)',
+      onInteract: () => callbacks.onTalkGateGuy
+        ? callbacks.onTalkGateGuy()
+        : (callbacks.onSubtitle && callbacks.onSubtitle('Vigia (na janela): "Meu último plantão... perdi a chave no mato perto da entrada."'))
+    };
+
+    // Ornate Molded Wood Guarita Window (beveled counter sill, architrave jambs, header cornice, sliding sashes & open center view!)
+    const gwY = 1.585, gwZ = 26.55;
+    wBox(-3.3, 1.03, gwZ - 0.04, 1.56, 0.07, 0.22, 'doorTrim', { color: [0.86, 0.74, 0.62] }); // Overhanging counter sill
+    wBox(-3.3, 2.16, gwZ - 0.02, 1.58, 0.09, 0.16, 'doorTrim', { color: [0.82, 0.70, 0.58] }); // Top molded header cornice
+    wBox(-3.3, 2.23, gwZ - 0.04, 1.66, 0.05, 0.20, 'doorTrim', { color: [0.74, 0.62, 0.52] }); // Crown trim
+    wBox(-4.01, gwY, gwZ, 0.08, 1.12, 0.14, 'doorTrim', { color: [0.82, 0.70, 0.58] }); // Left jamb
+    wBox(-2.59, gwY, gwZ, 0.08, 1.12, 0.14, 'doorTrim', { color: [0.82, 0.70, 0.58] }); // Right jamb
+    // Half-open sliding window sashes flanking an open 0.76m center opening so the Guard peeks out clearly!
+    [-3.82, -2.78].forEach((sx) => {
+      wBox(sx, gwY, gwZ + 0.02, 0.30, 1.04, 0.04, 'woodDark', { color: [0.92, 0.84, 0.76] });
+      wBox(sx, gwY + 0.16, gwZ + 0.02, 0.28, 0.025, 0.048, 'doorTrim');
+      wBox(sx, gwY - 0.16, gwZ + 0.02, 0.28, 0.025, 0.048, 'doorTrim');
+    });
+    // Brass security counter rail & interior counter shelf
+    engine.addNode({ pos: [-3.3, 1.14, gwZ - 0.03], rot: [0, 0, Math.PI * 0.5], mesh: engine.cylinder(0.010, 0.010, 1.32, 10), tex: 'brassPolished' });
+    wBox(-3.3, 1.00, 26.82, 1.40, 0.05, 0.38, 'woodFurniture');
+    // Warm natural interior incandescent bulb illuminating the hollow brick guarita & guard's face!
+    wBox(-3.3, 2.58, 27.30, 0.04, 0.22, 0.04, 'metal');
+    const guaritaBulb = wBox(-3.3, 2.46, 27.30, 0.12, 0.09, 0.12, 'lampGlow', { color: [1.0, 0.90, 0.68], emissive: 0.72 });
+    const guaritaLight = engine.addLight([-3.3, 2.30, 27.18], [1.0, 0.86, 0.62], 3.4, true);
+
+    // Pull-down heavy fabric curtain inside Guarita window (open while guard is on duty, closes once key is found!)
+    const guaritaCurtain = wBox(-3.30, 2.09, gwZ + 0.055, 1.38, 1.06, 0.025, 'clothesFabric', {
+      color: [0.42, 0.14, 0.12],
+      scale: [1, 0.08, 1],
+      uvScale: [2, 2],
+      doubleSided: true
+    });
+    let guaritaCurtainClosedProg = 0;
+    let guaritaLeftTriggered = false;
+
+    // 3D Guard NPC standing INSIDE the Guarita peeking forward through the open window (NO guard sitting at the gate/door!)
+    let guaritaGuardChar = null;
+    if (global.CharacterFactory) {
+      guaritaGuardChar = global.CharacterFactory.createCharacter(engine, 'rafael', {
+        pos: [-3.30, -0.02, 27.08],
+        rot: [0, 0, 0], // faces -Z right out the front window!
+        visible: true
+      });
+      guaritaGuardChar.root.rot[0] = -0.07;
+    } else {
+      const gg = engine.addNode({ pos: [-3.30, 0, 27.08] });
+      wBox(0, 1.15, 0, 0.42, 0.56, 0.24, 'clothesFabric', { color: [0.18, 0.24, 0.36], parent: gg });
+      engine.addNode({ pos: [0, 1.56, 0], mesh: makeSphereMesh(0.115, 12, 10), tex: 'whitePorcelain', color: [0.84, 0.66, 0.52] }, gg);
+      guaritaGuardChar = { root: gg, update: () => {} };
+    }
+    wBox(-3.30, gwY, gwZ, 1.36, 1.08, 0.24, 'metal', { noDraw: true, interactable: guaritaInteract });
+
+    // Empty white plastic chair resting quietly off to the side of the brick guarita (guard removed from outside door!)
+    const chair = engine.addNode({ pos: [-1.85, -0.075, 27.9], rot: [0, 0.35, 0] });
+    wBox(0, 0.42, 0, 0.48, 0.05, 0.46, 'whitePorcelain', { parent: chair });
+    wBox(0, 0.68, 0.21, 0.48, 0.50, 0.05, 'whitePorcelain', { parent: chair });
+    [[-0.20, -0.19], [0.20, -0.19], [-0.20, 0.19], [0.20, 0.19]].forEach(([lx, lz]) => {
+      wBox(lx, 0.21, lz, 0.05, 0.42, 0.05, 'whitePorcelain', { parent: chair });
+    });
+
+    // Hospital metal trash bin & yellow warning A-frame sign near gate
+    engine.addNode({ pos: [-1.0, 0.32, 28.4], mesh: engine.cylinder(0.24, 0.22, 0.78, 12), tex: 'metal', color: [0.28, 0.34, 0.30] });
+    wBox(0.85, 0.36, 27.6, 0.48, 0.72, 0.08, 'warningSign', { stretchUV: true, rot: [0.12, -0.25, 0] });
+
+    // Realistic 3D Wrought-Iron Perimeter Fence, Brick Piers & Fluidly Chained/Padlocked Double Gate (z = 29.2)
+    // Brick dwarf walls + realistic wrought-iron fence pickets on both sides of gate
+    wBox(-10.5, 0.42, 29.2, 16.5, 0.96, 0.30, 'redBrick', { uvScale: [9, 1], collide: true });
+    wBox( 6.8,  0.42, 29.2, 9.4,  0.96, 0.30, 'redBrick', { uvScale: [5, 1], collide: true });
+    // Fence upper/lower rails & cylindrical pickets with pointed finials
+    [[-10.5, 16.4], [6.8, 9.2]].forEach(([fx, fw]) => {
+      wBox(fx, 1.05, 29.2, fw, 0.07, 0.07, 'metal', { color: [0.15, 0.17, 0.16] });
+      wBox(fx, 2.38, 29.2, fw, 0.07, 0.07, 'metal', { color: [0.15, 0.17, 0.16], collide: true });
+      const startX = fx - fw * 0.5 + 0.18;
+      for (let gx = startX; gx < fx + fw * 0.5 - 0.1; gx += 0.24) {
+        engine.addNode({ pos: [gx, 1.72, 29.2], mesh: engine.cylinder(0.018, 0.018, 1.56, 8), tex: 'metal', color: [0.16, 0.18, 0.18] });
+        engine.addNode({ pos: [gx, 2.54, 29.2], mesh: engine.cylinder(0.002, 0.024, 0.11, 8), tex: 'chromePolished', color: [0.38, 0.42, 0.40] });
+      }
+    });
+    // Fluted exposed-brick gate piers with stone caps & ornamental iron finials
+    [-2.14, 2.14].forEach((px) => {
+      wBox(px, 1.32, 29.2, 0.42, 2.80, 0.42, 'redBrick', { uvScale: [1, 3], collide: true });
+      wBox(px, 2.78, 29.2, 0.50, 0.12, 0.50, 'concrete', { color: [0.46, 0.48, 0.46] });
+      engine.addNode({ pos: [px, 2.94, 29.2], mesh: makeSphereMesh(0.11, 12, 8), tex: 'metal', color: [0.22, 0.24, 0.24] });
+    });
+
+    // Double Swinging 3D Wrought-Iron Gate Leaves (leftGatePivot at -1.96, rightGatePivot at +1.96)
+    const gateInteract = {
+      getLabel: () => {
+        if (state.gateUnlocked) return state.gateOpen ? '🚪 Fechar Portão do HGP' : '🚪 Abrir Portão do HGP';
+        if (callbacks.hasGateKey && callbacks.hasGateKey()) return '🔑 Destrancar Cadeado e Correntes (Usar Chave)';
+        return '🔒 Cadeado e Correntes Trancados (Procure a chave no mato perto da entrada)';
+      },
+      onInteract: () => {
+        if (!state.gateUnlocked) {
+          if (callbacks.hasGateKey && callbacks.hasGateKey()) {
+            state.gateUnlocked = true;
+            state.gateOpen = true;
+            callbacks.onUnlockGate && callbacks.onUnlockGate();
+            if (global.SoundEngine.playDoorCreak) global.SoundEngine.playDoorCreak(true, 'metal');
+            callbacks.onSubtitle && callbacks.onSubtitle('🔓 Você destrancou o cadeado, soltou as correntes e abriu o portão do Hospital Geral de Urgência!');
+          } else {
+            callbacks.onSubtitle && callbacks.onSubtitle('🔒 O portão de ferro está preso por correntes e cadeado. Vasculhe o mato perto da entrada para achar a chave!');
+          }
+          return;
+        }
+        state.gateOpen = !state.gateOpen;
+        if (global.SoundEngine.playDoorCreak) global.SoundEngine.playDoorCreak(state.gateOpen, 'metal');
+      }
+    };
+
+    const leftGatePivot = engine.addNode({ pos: [-1.94, 0, 29.2] });
+    const rightGatePivot = engine.addNode({ pos: [ 1.94, 0, 29.2] });
+    [
+      { pivot: leftGatePivot, dir: 1 },
+      { pivot: rightGatePivot, dir: -1 }
+    ].forEach(({ pivot, dir }) => {
+      const mid = dir * 0.96;
+      // Outer stiles, decorative lower kick-plate & 3 horizontal forged bars
+      wBox(dir * 0.03, 1.32, 0, 0.06, 2.55, 0.06, 'metal', { color: [0.14, 0.16, 0.16], parent: pivot, interactable: gateInteract });
+      wBox(dir * 1.90, 1.32, 0, 0.06, 2.55, 0.06, 'metal', { color: [0.14, 0.16, 0.16], parent: pivot, interactable: gateInteract });
+      wBox(mid, 0.26, 0, 1.90, 0.38, 0.04, 'metal', { color: [0.12, 0.14, 0.14], parent: pivot, interactable: gateInteract });
+      [0.48, 1.35, 2.34].forEach((hy) => {
+        wBox(mid, hy, 0, 1.92, 0.06, 0.055, 'metal', { color: [0.15, 0.17, 0.17], parent: pivot });
+      });
+      // Vertical wrought-iron bars with forged spearhead finials
+      for (let i = 1; i <= 8; i++) {
+        const bx = dir * (i * 0.215);
+        engine.addNode({ pos: [bx, 1.48, 0], mesh: engine.cylinder(0.017, 0.017, 2.15, 8), tex: 'metal', color: [0.16, 0.18, 0.18], interactable: gateInteract }, pivot);
+        engine.addNode({ pos: [bx, 2.62, 0], mesh: engine.cylinder(0.002, 0.025, 0.14, 8), tex: 'chromePolished', color: [0.42, 0.45, 0.44] }, pivot);
+      }
+      // Subtle center crest ring + clean full-leaf raycast hitbox
+      engine.addNode({ pos: [mid, 1.35, 0], mesh: engine.torus(0.18, 0.015, 16, 8), tex: 'metal', color: [0.20, 0.22, 0.22] }, pivot);
+      wBox(mid, 1.32, 0, 1.98, 2.55, 0.18, 'metal', { noDraw: true, parent: pivot, interactable: gateInteract });
+    });
+
+    // Fluidly Draped 3D Interlocking Chain Links & Heavy Brass Padlock attached to left gate leaf!
+    const chainHangPivot = engine.addNode({ pos: [1.88, 1.24, -0.05] }, leftGatePivot);
+    const linkMesh = engine.torus(0.036, 0.010, 14, 8);
+    for (let ci = 0; ci < 12; ci++) {
+      const t = ci / 11;
+      const lx = (t - 0.5) * 0.28 + 0.05;
+      const ly = -Math.sin(t * Math.PI) * 0.14;
+      engine.addNode({
+        pos: [lx, ly, -0.02],
+        rot: [ci % 2 === 0 ? 0 : Math.PI * 0.5, 0.25, 0.15],
+        mesh: linkMesh,
+        tex: 'chromePolished',
+        color: [0.58, 0.62, 0.64],
+        interactable: gateInteract
+      }, chainHangPivot);
+    }
+    // Hanging 3D Brass Padlock ('Cadeado') at bottom center of chain loop
+    const padlockRoot = engine.addNode({ pos: [0.06, -0.17, -0.04] }, chainHangPivot);
+    engine.addNode({ pos: [0, 0.075, 0], mesh: engine.torus(0.042, 0.011, 14, 8), tex: 'chromePolished', color: [0.78, 0.80, 0.82], interactable: gateInteract }, padlockRoot);
+    wBox(0, 0.0, 0, 0.115, 0.135, 0.048, 'brassPolished', { color: [0.95, 0.78, 0.18], parent: padlockRoot, interactable: gateInteract });
+    wBox(0, -0.01, -0.026, 0.018, 0.045, 0.008, 'metal', { color: [0.08, 0.08, 0.08], parent: padlockRoot });
+
+    engine.addCollider(-1.98, 1.98, 29.02, 29.38, { minY: 0, maxY: 2.6, active: () => !state.gateOpen });
+
+    // =========================================================================
+    // HGP — ENTERABLE 4-STORY HOSPITAL GERAL DE URGÊNCIA (PORTE III)
+    // Floor 1 (y=0.0): Lobby, Recepção, Consultórios, Enfermaria/Leitos (+ Engrenagem 2!)
+    // Floor 2 (y=3.6): UTI & Quartos de Recuperação (+ Pilha Pro Vermelha + Comida!)
+    // Floor 3 (y=7.2): Ala de Preparo & Necrotério (+ Pilha Max Azul + Comida!)
+    // Floor 4 (y=10.8): Centro Cirúrgico + Vítima + Criatura 3D Comendo!
+    // 3 Ways Up: Repaired Elevator (needs 2 Gears + Spring + Wiring + 5x Giant Generator),
+    //            Main Interior Stairwell (East-Rear), & Exterior Emergency Fire Stairs (West)!
+    // =========================================================================
+    wBox(0, -0.11, 31.4, 5.4, 0.14, 4.4, 'concrete', { color: [0.56, 0.58, 0.56], uvScale: [3, 3] });
+    // Paved west service walkway to the 5x Giant Hospital Diesel Generator & Emergency Stairs!
+    wBox(-11.8, -0.11, 40.5, 6.2, 0.14, 15.0, 'concrete', { color: [0.44, 0.46, 0.45], uvScale: [4, 6] });
+
+    const FH = 3.60;
+    const hTotalH = FH * 4 + 0.2;
+
+    // Ground Floor Slab (Floor 1, y = -0.04)
+    wBox(0, -0.04, 45.0, 22.0, 0.08, 23.0, 'hospitalTile', { uvScale: [11, 11] });
+
+    // Upper Floor Slabs (Floors 2, 3, 4 at y = 3.6, 7.2, 10.8) with open cut-outs for Elevator Shaft [-10.8..-7.2, 48.6..51.6] & Main Stairwell [8.0..10.8, 48.2..56.2]!
+    for (let fl = 1; fl <= 3; fl++) {
+      const fy = fl * FH - 0.05;
+      // Front/Main wing slab (z = 33.6..48.2)
+      wBox(0, fy, 40.9, 21.8, 0.12, 14.6, 'hospitalTile', { uvScale: [11, 7] });
+      wBox(0, fy - 0.065, 40.9, 21.8, 0.02, 14.6, 'ceiling', { color: [0.85, 0.88, 0.90], uvScale: [10, 7] });
+      // Center-Rear wing slab between Elevator & Main Stairs (x = -7.2..8.0, z = 48.2..56.3)
+      wBox(0.4, fy, 52.25, 15.2, 0.12, 8.1, 'hospitalTile', { uvScale: [8, 4] });
+      wBox(0.4, fy - 0.065, 52.25, 15.2, 0.02, 8.1, 'ceiling', { color: [0.85, 0.88, 0.90], uvScale: [8, 4] });
+      // Narrow strip ahead of & behind Elevator shaft (x = -10.9..-7.2)
+      wBox(-9.05, fy, 48.4, 3.7, 0.12, 0.4, 'hospitalTile', { uvScale: [2, 1] });
+      wBox(-9.05, fy, 53.95, 3.7, 0.12, 4.7, 'hospitalTile', { uvScale: [2, 3] });
+    }
+    // 4th Floor Ceiling & Rooftop Slab (y = 14.48)
+    wBox(0, FH * 4 + 0.08, 45.0, 22.4, 0.28, 23.4, 'concrete', { color: [0.32, 0.36, 0.34] });
+    wBox(0, FH * 4 + 0.02, 45.0, 22.0, 0.08, 23.0, 'ceiling', { color: [0.82, 0.86, 0.88], uvScale: [10, 10], doubleSided: true });
+
+    // Iconic Front Signboard + Upper Story Windows across 2nd, 3rd & 4th Floors + Rooftop Beacon
+    wBox(0, 11.4, 33.42, 6.8, 2.7, 0.16, 'hgpSign', { stretchUV: true, emissive: 0.45 });
+    [5.4, 9.0, 12.6].forEach((wy) => {
+      [-7.2, -4.5, 4.5, 7.2].forEach((wx) => {
+        wBox(wx, wy, 33.42, 1.55, 1.25, 0.08, 'windowGlowGreen', { color: [0.64, 0.72, 0.76], stretchUV: true, emissive: 0.24 });
+      });
+    });
+    engine.addNode({ pos: [3.2, 16.4, 35.7], mesh: engine.cylinder(0.04, 0.10, 3.6, 10), tex: 'metal', color: [0.42, 0.45, 0.44] });
+    const hgpBeacon = wBox(3.2, 18.25, 35.7, 0.20, 0.20, 0.20, 'lampGlow', { color: [1.0, 0.20, 0.18], emissive: 0.95 });
+
+    // 4-Story Full Exterior Perimeter Walls (z=33.5 portal at Floor 1, plus West Fire-Escape doorways at z=43.5..45.1 on Floors 2, 3, 4!)
+    wBox(-6.15, hTotalH * 0.5, 33.5, 9.7, hTotalH, 0.26, 'houseExteriorWall', { color: [0.80, 0.84, 0.82], uvScale: [4, 8], collide: true });
+    wBox( 6.15, hTotalH * 0.5, 33.5, 9.7, hTotalH, 0.26, 'houseExteriorWall', { color: [0.80, 0.84, 0.82], uvScale: [4, 8], collide: true });
+    wBox( 0.0,  2.60 + (hTotalH - 2.60) * 0.5, 33.5, 2.8, hTotalH - 2.60, 0.26, 'houseExteriorWall', { color: [0.80, 0.84, 0.82], uvScale: [2, 6], collide: true });
+    wBox(10.9, hTotalH * 0.5, 45.0, 0.26, hTotalH, 23.0, 'houseExteriorWall', { color: [0.80, 0.84, 0.82], uvScale: [8, 8], collide: true });
+    wBox( 0.0, hTotalH * 0.5, 56.4, 22.0, hTotalH, 0.26, 'houseExteriorWall', { color: [0.80, 0.84, 0.82], uvScale: [8, 8], collide: true });
+    // West wall split cleanly around West Emergency Fire-Escape Stairway doorways (z in [43.4, 45.2])!
+    wBox(-10.9, hTotalH * 0.5, 38.45, 0.26, hTotalH, 9.9,  'houseExteriorWall', { color: [0.80, 0.84, 0.82], uvScale: [4, 8], collide: true });
+    wBox(-10.9, hTotalH * 0.5, 50.85, 0.26, hTotalH, 11.3, 'houseExteriorWall', { color: [0.80, 0.84, 0.82], uvScale: [4, 8], collide: true });
+    for (let fl = 0; fl < 4; fl++) {
+      // Lintel header above West Fire-Escape doorway on every floor
+      wBox(-10.9, fl * FH + 3.05, 44.3, 0.26, 1.10, 1.85, 'houseExteriorWall', { color: [0.80, 0.84, 0.82], collide: true });
+    }
+
+    // Entrance Canopy Marquise + Brushed Stainless Sliding Glass Lobby Doors (Floor 1)
+    wBox(0, 2.96, 32.55, 5.4, 0.26, 1.9, 'concrete', { color: [0.46, 0.50, 0.48] });
+    wBox(-2.35, 1.48, 31.82, 0.16, 2.96, 0.16, 'chromePolished', { color: [0.68, 0.72, 0.74], collide: true });
+    wBox( 2.35, 1.48, 31.82, 0.16, 2.96, 0.16, 'chromePolished', { color: [0.68, 0.72, 0.74], collide: true });
+    wBox(0, 2.66, 33.36, 2.82, 0.14, 0.22, 'metal', { color: [0.22, 0.25, 0.28] });
+    wBox(0, 2.68, 33.24, 0.45, 0.08, 0.08, 'lampGlow', { color: [0.95, 0.28, 0.22], emissive: 0.75 });
+
+    let hgpDoorsOpen = false;
+    let hgpDoorSlide = 0.0;
+    const hgpDoorInteract = {
+      getLabel: () => hgpDoorsOpen ? '🚪 Fechar Portas Automáticas do Hospital' : '🏥 Abrir Portas Automáticas do Hospital (Entrar)',
+      onInteract: () => {
+        hgpDoorsOpen = !hgpDoorsOpen;
+        if (global.SoundEngine.playDoorCreak) global.SoundEngine.playDoorCreak(hgpDoorsOpen, 'metal');
+        triggerSoundEvent(0, 1.0, 33.5, 22);
+        callbacks.onSubtitle && callbacks.onSubtitle(
+          hgpDoorsOpen
+            ? 'As portas de vidro do HGP deslizam... Há 4 andares acima e sangue fresco espalhado!'
+            : 'Portas do hospital fechadas.'
+        );
+      }
+    };
+    const hgpDoorLeft = engine.addNode({ pos: [-0.64, 1.28, 33.48] });
+    const hgpDoorRight = engine.addNode({ pos: [0.64, 1.28, 33.48] });
+    [hgpDoorLeft, hgpDoorRight].forEach((leaf) => {
+      wBox(0, 0, 0, 1.26, 2.48, 0.05, 'windowGlowGreen', { color: [0.46, 0.56, 0.58], emissive: 0.12, parent: leaf, interactable: hgpDoorInteract });
+      wBox(-0.60, 0, 0, 0.06, 2.52, 0.08, 'chromePolished', { parent: leaf, interactable: hgpDoorInteract });
+      wBox( 0.60, 0, 0, 0.06, 2.52, 0.08, 'chromePolished', { parent: leaf, interactable: hgpDoorInteract });
+      wBox(0,  1.22, 0, 1.26, 0.08, 0.08, 'chromePolished', { parent: leaf });
+      wBox(0, -1.20, 0, 1.26, 0.12, 0.08, 'chromePolished', { parent: leaf });
+      wBox(0, -0.10, -0.04, 0.85, 0.04, 0.04, 'chromePolished', { parent: leaf, interactable: hgpDoorInteract });
+    });
+    engine.addCollider(-1.30, 1.30, 33.36, 33.64, { minY: 0, maxY: 2.6, active: () => hgpDoorSlide < 0.55 });
+
+    // --- 5x GIANT INDUSTRIAL HOSPITAL TRACTOR-DIESEL GENERATOR (x = -14.8, z = 39.5) ---
+    function pourIntoHospitalGenerator() {
+      const wasOff = !state.hospitalPowerOn || state.hospitalFuel <= 0.5;
+      if (!state.heldCan.hasCan || state.heldCan.fuel <= 1) {
+        callbacks.onSubtitle && callbacks.onSubtitle('⛽ Encha um galão com gasolina e despeje no Gerador Gigante do Hospital!');
+        return;
+      }
+      state.hospitalFuel = Math.min(100, state.hospitalFuel + state.heldCan.fuel);
+      state.heldCan.fuel = 0;
+      state.hospitalPowerOn = true;
+      if (global.SoundEngine.playGeneratorRefuel) global.SoundEngine.playGeneratorRefuel(wasOff);
+      callbacks.onInventoryChanged && callbacks.onInventoryChanged();
+      callbacks.onSubtitle && callbacks.onSubtitle(
+        '🚜💥 O GERADOR GIGANTE DO HOSPITAL RUGIU COMO UM TRATOR! O elevador agora tem força elétrica!'
+      );
+    }
+    const hospGenInteract = {
+      getLabel: () => {
+        if (state.heldCan.hasCan && state.heldCan.fuel > 1) {
+          return `⛽ Abastecer Gerador Gigante do HGP (+${Math.round(state.heldCan.fuel)}%)`;
+        }
+        return state.hospitalPowerOn
+          ? `🚜 Gerador Gigante do HGP LIGADO (${Math.round(state.hospitalFuel)}%) — Elevador energizado`
+          : '🚜 Gerador Gigante do HGP DESLIGADO — Precisa de Gasolina para o Elevador!';
+      },
+      onInteract: pourIntoHospitalGenerator
+    };
+    const hGenRoot = engine.addNode({ pos: [-14.8, -0.06, 39.5] });
+    const hGenVibe = engine.addNode({ pos: [0, 0, 0] }, hGenRoot);
+    // Huge Reinforced Concrete Foundation Slab (5.0m x 3.6m)
+    wBox(0, 0.14, 0, 4.8, 0.28, 3.6, 'concrete', { color: [0.46, 0.48, 0.46], parent: hGenRoot });
+    wBox(0, 0.34, 0, 4.4, 0.16, 3.0, 'metal', { color: [0.14, 0.16, 0.18], parent: hGenRoot });
+    // 5x Scale Yellow Caterpillar Diesel Engine Housing + Twin V12 Valve Covers + Giant Alternator Drum
+    wBox(-0.6, 1.32, 0, 2.5, 1.75, 2.1, 'brassPolished', { color: [0.92, 0.68, 0.14], parent: hGenVibe, interactable: hospGenInteract });
+    wBox( 1.25, 1.25, 0, 1.2, 1.55, 1.85, 'metal', { color: [0.20, 0.28, 0.34], parent: hGenVibe, interactable: hospGenInteract });
+    engine.addNode({ pos: [1.3, 1.35, 0], rot: [0, 0, Math.PI * 0.5], mesh: engine.cylinder(0.68, 0.68, 1.15, 24), tex: 'metal', color: [0.18, 0.30, 0.40], interactable: hospGenInteract }, hGenVibe);
+    // Front Giant Brass Radiator Grille + Spinning Giant Flywheel Fan + Dual High Exhaust Stacks!
+    wBox(-1.92, 1.35, 0, 0.16, 1.60, 1.80, 'metal', { color: [0.12, 0.13, 0.14], parent: hGenVibe });
+    const hGenFlywheel = engine.addNode({ pos: [-2.02, 1.35, 0] }, hGenVibe);
+    engine.addNode({ pos: [0, 0, 0], rot: [0, 0, Math.PI * 0.5], mesh: engine.cylinder(0.55, 0.55, 0.08, 22), tex: 'chromePolished' }, hGenFlywheel);
+    wBox(-0.04, 0, 0, 0.05, 0.95, 0.12, 'brassPolished', { parent: hGenFlywheel });
+    wBox(-0.04, 0, 0, 0.05, 0.12, 0.95, 'brassPolished', { parent: hGenFlywheel });
+    [-0.55, 0.55].forEach((ez) => {
+      engine.addNode({ pos: [-0.8, 2.85, ez], mesh: engine.cylinder(0.14, 0.16, 1.45, 14), tex: 'metal', color: [0.18, 0.18, 0.20] }, hGenVibe);
+      engine.addNode({ pos: [-0.8, 3.60, ez], mesh: engine.cylinder(0.10, 0.10, 0.45, 14), tex: 'chromePolished' }, hGenVibe);
+    });
+    // Heavy Overhead Diesel Saddle Fuel Tank + Filler Pipe + Conduit straight into Hospital Wall!
+    wBox(-0.3, 2.38, 0, 3.2, 0.46, 2.2, 'jerrycanBody', { color: [0.76, 0.14, 0.12], parent: hGenRoot, interactable: hospGenInteract });
+    engine.addNode({ pos: [-1.1, 2.66, 0.6], mesh: engine.cylinder(0.10, 0.11, 0.12, 14), tex: 'chromePolished', interactable: hospGenInteract }, hGenRoot);
+    engine.addNode({ pos: [2.8, 1.15, 0], rot: [0, 0, Math.PI * 0.5], mesh: engine.cylinder(0.08, 0.08, 2.2, 12), tex: 'metal', color: [0.10, 0.10, 0.11] }, hGenRoot);
+    engine.addCollider(-17.3, -12.3, 37.6, 41.4, { minY: 0, maxY: 3.2, active: true });
+
+    // --- 4 ELEVATOR REPAIR PARTS (2 Engrenagens, 1 Fiação, 1 Mola) ---
+    function spawnElevatorPart(partKey, label, x, y, z, shapeFn) {
+      const pNode = engine.addNode({ pos: [x, y, z] });
+      const partInteract = {
+        getLabel: () => label,
+        onInteract: () => {
+          if (state.elevatorParts[partKey]) return;
+          if (callbacks.canPickupItem && !callbacks.canPickupItem()) return;
+          state.elevatorParts[partKey] = true;
+          setTreeVisible(pNode, false);
+          if (global.SoundEngine.playSwitchClick) global.SoundEngine.playSwitchClick();
+          callbacks.onPickupElevatorPart && callbacks.onPickupElevatorPart(partKey);
+          callbacks.onInventoryChanged && callbacks.onInventoryChanged();
+        }
+      };
+      shapeFn(pNode, partInteract);
+    }
+    // 1. Gear 1 in a bush/mato near the house ([-6.0, 0.16, 10.2])
+    spawnElevatorPart('gear1', '⚙ Pegar Engrenagem 1 (No Mato Perto da Casa)', -6.0, 0.16, 10.2, (p, inter) => {
+      engine.addNode({ pos: [0, 0, 0], rot: [Math.PI * 0.45, 0, 0], mesh: engine.torus(0.11, 0.032, 12, 8), tex: 'mechGearTex', color: [0.75, 0.78, 0.80], interactable: inter }, p);
+      wBox(0, 0, 0, 0.24, 0.04, 0.06, 'mechGearTex', { parent: p, interactable: inter });
+      wBox(0, 0, 0, 0.06, 0.04, 0.24, 'mechGearTex', { parent: p, interactable: inter });
+    });
+    // 2. Wiring ('Fiação') on the ground along the side ('lateral') of the house ([-8.5, 0.05, 1.8])
+    spawnElevatorPart('wiring', '🔌 Pegar Fiação Elétrica (Lateral da Casa)', -8.5, 0.05, 1.8, (p, inter) => {
+      engine.addNode({ pos: [0, 0, 0], mesh: engine.torus(0.14, 0.028, 18, 10), tex: 'mechWireTex', interactable: inter }, p);
+      engine.addNode({ pos: [0.02, 0.03, 0.01], mesh: engine.torus(0.12, 0.024, 16, 8), tex: 'batteryBlue', interactable: inter }, p);
+    });
+    // 3. Spring ('Mola') on the ground near the Guarita ([-1.75, 0.06, 26.8])
+    spawnElevatorPart('spring', '🌀 Pegar Mola de Aço (Perto da Guarita)', -1.75, 0.06, 26.8, (p, inter) => {
+      for (let si = 0; si < 5; si++) {
+        engine.addNode({ pos: [0, si * 0.035, 0], rot: [0.14, 0, 0], mesh: engine.torus(0.065, 0.014, 14, 8), tex: 'chromePolished', interactable: inter }, p);
+      }
+    });
+    // 4. Gear 2 inside 1st-floor Hospital Ward Bed ('Leito') ([9.25, 0.72, 39.2])
+    spawnElevatorPart('gear2', '⚙ Pegar Engrenagem 2 (Sobre o Leito do Hospital)', 9.25, 0.72, 39.2, (p, inter) => {
+      engine.addNode({ pos: [0, 0, 0], mesh: engine.torus(0.11, 0.032, 12, 8), tex: 'mechGearTex', color: [0.78, 0.80, 0.82], interactable: inter }, p);
+      wBox(0, 0, 0, 0.24, 0.04, 0.06, 'mechGearTex', { parent: p, interactable: inter });
+      wBox(0, 0, 0, 0.06, 0.04, 0.24, 'mechGearTex', { parent: p, interactable: inter });
+    });
+
+    // --- EXTRA SCAVENGED BATTERIES (RED PRO 250W & BLUE MAX 500W) & EXTRA HOSPITAL FOOD ---
+    function spawnPickupBattery(type, x, y, z) {
+      const tex = type === 'red' ? 'batteryRed' : 'batteryBlue';
+      const label = type === 'red' ? '🔋 Pegar Pilha Pro Vermelha (250W)' : '🔋 Pegar Pilha Max Azul (500W)';
+      const bRoot = engine.addNode({ pos: [x, y, z] });
+      const bInter = {
+        getLabel: () => label,
+        onInteract: () => {
+          if (!bRoot.visible) return;
+          if (callbacks.onTakeBattery && !callbacks.onTakeBattery(type)) return;
+          setTreeVisible(bRoot, false);
+        }
+      };
+      [-0.02, 0.02].forEach((dz) => {
+        engine.addNode({ pos: [0, 0.02, dz], rot: [0, 0, Math.PI * 0.5], mesh: engine.cylinder(0.018, 0.018, 0.09, 12), tex, interactable: bInter }, bRoot);
+        engine.addNode({ pos: [0.05, 0.02, dz], rot: [0, 0, Math.PI * 0.5], mesh: engine.cylinder(0.008, 0.008, 0.01, 10), tex: 'brassPolished' }, bRoot);
+      });
+    }
+    spawnPickupBattery('red', -3.2, 0.45, 17.8);          // Pilha Pro Vermelha 1: rear roadside / car trunk
+    spawnPickupBattery('red', -2.0, FH + 0.88, 42.0);     // Pilha Pro Vermelha 2: Hospital Floor 2 med cart
+    spawnPickupBattery('blue', 4.5, FH + 0.84, 38.0);     // Pilha Max Azul 1: Hospital Floor 2 desk
+    spawnPickupBattery('blue', 0.0, FH * 2 + 0.88, 46.0); // Pilha Max Azul 2: Hospital Floor 3 gurney
+
+    function spawnHospitalFood(x, y, z, label) {
+      const fNode = engine.addNode({ pos: [x, y, z] });
+      const fInt = {
+        getLabel: () => label,
+        onInteract: () => {
+          if (!fNode.visible) return;
+          if (callbacks.onTakeHospitalFood && !callbacks.onTakeHospitalFood()) return;
+          setTreeVisible(fNode, false);
+        }
+      };
+      engine.addNode({ pos: [0, 0.05, 0], mesh: engine.cylinder(0.055, 0.055, 0.11, 14), tex: 'potinhoLabel', interactable: fInt }, fNode);
+    }
+    spawnHospitalFood(-6.8, 0.82, 36.2, '🥪 Pegar Alimento Hospitalar (Consultório 1º Andar)');
+    spawnHospitalFood( 4.6, FH + 0.84, 38.4, '🥪 Pegar Ração Enlatada (2º Andar HGP)');
+    spawnHospitalFood(-4.2, FH * 2 + 0.84, 41.2, '🥪 Pegar Alimento de Emergência (3º Andar HGP)');
+
+    // --- 1. HOSPITAL FLOOR 1 DETAILS: Recepção, Consultórios, Leitos ---
+    wBox(0, 0.55, 39.2, 3.0, 1.10, 0.72, 'whitePorcelain', { color: [0.86, 0.88, 0.90], collide: true });
+    wBox(0, 1.12, 39.2, 3.12, 0.06, 0.82, 'woodFurniture', { color: [0.36, 0.28, 0.22] });
+    wBox(-0.7, 1.38, 39.2, 0.44, 0.36, 0.06, 'metal', { color: [0.14, 0.16, 0.18] });
+    function buildWaitingBench(bx, bz, rotY, crooked = false) {
+      const b = engine.addNode({ pos: [bx, 0, bz], rot: crooked ? [0.22, rotY, -0.85] : [0, rotY, 0] });
+      wBox(0, 0.38, 0, 1.85, 0.05, 0.06, 'chromePolished', { parent: b });
+      [-0.60, 0, 0.60].forEach((sx) => {
+        wBox(sx, 0.43, 0, 0.46, 0.05, 0.44, 'clothesFabric', { color: [0.20, 0.42, 0.56], parent: b });
+        wBox(sx, 0.68, -0.20, 0.46, 0.46, 0.05, 'clothesFabric', { color: [0.20, 0.42, 0.56], parent: b });
+      });
+    }
+    buildWaitingBench(-3.2, 36.4, Math.PI * 0.5, false);
+    buildWaitingBench( 3.2, 36.4, -Math.PI * 0.5, true);
+
+    wBox(-4.4, 1.80, 35.0, 0.18, 3.55, 2.8, 'whitePorcelain', { color: [0.85, 0.88, 0.88], collide: true });
+    wBox(-4.4, 1.80, 40.4, 0.18, 3.55, 4.4, 'whitePorcelain', { color: [0.85, 0.88, 0.88], collide: true });
+    wBox(-7.6, 1.80, 40.6, 6.4,  3.55, 0.18, 'whitePorcelain', { color: [0.85, 0.88, 0.88], collide: true });
+    wBox(-7.6, 1.80, 47.4, 6.4,  3.55, 0.18, 'whitePorcelain', { color: [0.85, 0.88, 0.88], collide: true });
+    [37.2, 43.8].forEach((cz) => {
+      wBox(-7.2, 0.74, cz - 1.4, 1.35, 0.06, 0.68, 'woodFurniture', { collide: true });
+      wBox(-9.5, 0.44, cz + 1.0, 0.85, 0.82, 1.95, 'chromePolished', { collide: true });
+      wBox(-9.5, 0.90, cz + 1.0, 0.82, 0.12, 1.92, 'whitePorcelain', { color: [0.90, 0.92, 0.94] });
+    });
+
+    wBox(4.4, 1.80, 35.0, 0.18, 3.55, 2.8, 'whitePorcelain', { color: [0.85, 0.88, 0.88], collide: true });
+    wBox(4.4, 1.80, 40.4, 0.18, 3.55, 4.4, 'whitePorcelain', { color: [0.85, 0.88, 0.88], collide: true });
+    wBox(7.6, 1.80, 47.4, 6.4,  3.55, 0.18, 'whitePorcelain', { color: [0.85, 0.88, 0.88], collide: true });
+    [35.6, 39.2, 42.6, 45.6].forEach((bz, bi) => {
+      const bx = 9.25;
+      wBox(bx, 0.38, bz, 1.95, 0.12, 0.92, 'chromePolished', { collide: true });
+      wBox(bx, 0.52, bz, 1.84, 0.16, 0.86, 'whitePorcelain', { color: [0.92, 0.92, 0.94] });
+      wBox(bx - 0.24, 0.62, bz, 1.24, 0.04, 0.88, 'clothesFabric', { color: bi === 2 ? [0.58, 0.24, 0.24] : [0.30, 0.54, 0.64] });
+      engine.addNode({ pos: [bx + 0.72, 0.96, bz + 0.58], mesh: engine.cylinder(0.015, 0.015, 1.92, 8), tex: 'chromePolished' });
+      wBox(bx + 0.57, 1.24, bz - 0.58, 0.02, 0.16, 0.18, 'lampGlow', { color: bi === 1 ? [1.0, 0.22, 0.18] : [0.35, 0.95, 0.65], emissive: 0.75 });
+    });
+
+    // --- WAY 1: HOSPITAL ELEVATOR SHAFT + ANIMATED CAB (x in [-10.8..-7.2], z in [48.6..51.6]) ---
+    // Shaft walls closing West, North, South of Elevator leaving East doorway [z=49.3..50.9] open!
+    wBox(-10.7, hTotalH * 0.5, 50.1, 0.16, hTotalH, 3.0, 'elevatorMetal', { collide: true });
+    wBox(-9.0,  hTotalH * 0.5, 48.65, 3.4, hTotalH, 0.16, 'elevatorMetal', { collide: true });
+    wBox(-9.0,  hTotalH * 0.5, 51.55, 3.4, hTotalH, 0.16, 'elevatorMetal', { collide: true });
+
+    const elevatorInteract = {
+      getLabel: () => {
+        const p = state.elevatorParts;
+        const nGears = (p.gear1 ? 1 : 0) + (p.gear2 ? 1 : 0);
+        const ready = p.gear1 && p.gear2 && p.spring && p.wiring && state.hospitalPowerOn;
+        if (!ready) {
+          return `🛗 Elevador Quebrado [Engrenagens ${nGears}/2 | Mola ${p.spring?1:0}/1 | Fiação ${p.wiring?1:0}/1 | Gerador HGP: ${state.hospitalPowerOn?'ON':'OFF'}]`;
+        }
+        return `🛗 Elevador (Andar ${state.elevatorFloor + 1}) — Escolher Andar`;
+      },
+      onInteract: () => {
+        const p = state.elevatorParts;
+        if (!p.gear1 || !p.gear2 || !p.spring || !p.wiring) {
+          const nGears = (p.gear1 ? 1 : 0) + (p.gear2 ? 1 : 0);
+          callbacks.onSubtitle && callbacks.onSubtitle(
+            `🔧 Elevador inoperante! Faltam peças: Engrenagens (${nGears}/2), Mola (${p.spring?1:0}/1), Fiação (${p.wiring?1:0}/1).`
+          );
+          return;
+        }
+        if (!state.hospitalPowerOn) {
+          callbacks.onSubtitle && callbacks.onSubtitle('⚡ Peças instaladas! Agora abasteça o Gerador Gigante do lado de fora do HGP com gasolina!');
+          return;
+        }
+        if (callbacks.onOpenElevatorUI) callbacks.onOpenElevatorUI();
+        else {
+          state.elevatorTargetFloor = (state.elevatorTargetFloor + 1) % 4;
+        }
+      }
+    };
+
+    const elevatorCab = engine.addNode({ pos: [-9.0, 0.0, 50.1] });
+    wBox(0, 0.04, 0, 3.1, 0.08, 2.7, 'elevatorMetal', { parent: elevatorCab });
+    wBox(0, 2.75, 0, 3.1, 0.08, 2.7, 'elevatorMetal', { parent: elevatorCab });
+    wBox(0, 2.66, 0, 0.7, 0.04, 0.7, 'lampGlow', { color: [0.88, 0.96, 1.0], emissive: 0.75, parent: elevatorCab });
+    // Interior cab button control box
+    wBox(1.42, 1.35, -0.95, 0.12, 0.44, 0.24, 'metal', { color: [0.16, 0.18, 0.20], parent: elevatorCab, interactable: elevatorInteract });
+    wBox(1.35, 1.42, -0.95, 0.02, 0.14, 0.12, 'lampGlow', { color: [0.95, 0.35, 0.22], emissive: 0.85, parent: elevatorCab, interactable: elevatorInteract });
+    // Exterior elevator call buttons on every floor (Floors 1..4)
+    for (let fl = 0; fl < 4; fl++) {
+      wBox(-7.15, fl * FH + 1.35, 51.35, 0.12, 0.28, 0.18, 'metal', { color: [0.22, 0.25, 0.28], interactable: elevatorInteract });
+      wBox(-7.08, fl * FH + 1.35, 51.35, 0.02, 0.10, 0.10, 'lampGlow', { color: [0.35, 0.95, 0.55], emissive: 0.75, interactable: elevatorInteract });
+    }
+
+    // --- WAY 2: MAIN INTERIOR STAIRWELL (East-Rear x in [8.2..10.6], z in [48.2..56.0], Floors 1->4) ---
+    const mainStairFlights = [];
+    for (let fl = 0; fl < 3; fl++) {
+      const baseY = fl * FH;
+      const steps = 14;
+      const zStart = 48.6, zEnd = 55.4;
+      for (let si = 0; si < steps; si++) {
+        const sy = baseY + ((si + 0.5) / steps) * FH;
+        const sz = zStart + ((si + 0.5) / steps) * (zEnd - zStart);
+        wBox(9.45, sy, sz, 2.35, (FH / steps) + 0.06, ((zEnd - zStart) / steps) + 0.08, 'concrete', { color: [0.64, 0.68, 0.68] });
+      }
+      // Guardrail post & brushed chrome handrail
+      wBox(8.22, baseY + FH * 0.5 + 0.45, 52.0, 0.08, 0.08, 7.2, 'chromePolished', { rot: [-Math.atan2(FH, zEnd - zStart), 0, 0] });
+      mainStairFlights.push({ x1: 8.1, x2: 10.75, z1: 48.3, z2: 55.7, y0: baseY, y1: baseY + FH });
+    }
+
+    // --- WAY 3: EXTERIOR FIRE-ESCAPE EMERGENCY STAIRCASE (West outside wall x in [-13.4..-11.0], z in [44.2..51.8]) ---
+    const extStairFlights = [];
+    for (let fl = 0; fl < 3; fl++) {
+      const baseY = fl * FH;
+      const steps = 14;
+      const zStart = 44.8, zEnd = 51.4;
+      for (let si = 0; si < steps; si++) {
+        const sy = baseY + ((si + 0.5) / steps) * FH;
+        const sz = zStart + ((si + 0.5) / steps) * (zEnd - zStart);
+        wBox(-12.2, sy, sz, 2.15, 0.10, ((zEnd - zStart) / steps) + 0.08, 'metal', { color: [0.34, 0.38, 0.40] });
+      }
+      // Landing deck outside next floor's West Fire-Escape door (z=43.2..45.2 & z=51.4..52.8)
+      wBox(-12.2, baseY + FH - 0.05, 52.0, 2.4, 0.12, 1.5, 'metal', { color: [0.30, 0.34, 0.36] });
+      wBox(-12.2, baseY + FH - 0.05, 44.2, 2.4, 0.12, 1.6, 'metal', { color: [0.30, 0.34, 0.36] });
+      wBox(-13.35, baseY + FH * 0.5 + 0.5, 48.1, 0.08, 0.08, 7.0, 'brassPolished', { rot: [-Math.atan2(FH, zEnd - zStart), 0, 0] });
+      extStairFlights.push({ x1: -13.5, x2: -10.8, z1: 44.4, z2: 51.7, y0: baseY, y1: baseY + FH });
+    }
+
+    // --- FLOORS 2, 3 & 4 INTERIOR DETAILS (Beds, Desks, Blood & Floor 4 Surgical Massacre + Eating Monster!) ---
+    [1, 2].forEach((fl) => {
+      const fy = fl * FH;
+      wBox(-3.5, fy + 0.44, 42.0, 1.0, 0.84, 0.65, 'chromePolished', { collide: true }); // Med cart
+      wBox( 4.5, fy + 0.40, 38.2, 1.3, 0.78, 0.72, 'woodFurniture', { collide: true }); // Nursing station desk
+      wBox( 0.0, fy + 0.44, 46.0, 0.85, 0.82, 1.95, 'chromePolished', { collide: true }); // Gurney
+      wBox( 0.0, fy + 0.90, 46.0, 0.80, 0.10, 1.90, 'whitePorcelain');
+    });
+
+    // FLOOR 4 (y = 10.80): CENTRO CIRÚRGICO + MASSACRE VICTIMS + MONSTER DEVOURING BODY!
+    const f4Y = FH * 3;
+    wBox(-3.1, f4Y + 1.80, 47.4, 2.8, 3.55, 0.18, 'whitePorcelain', { color: [0.85, 0.88, 0.88], collide: true });
+    wBox( 3.1, f4Y + 1.80, 47.4, 2.8, 3.55, 0.18, 'whitePorcelain', { color: [0.85, 0.88, 0.88], collide: true });
+    wBox( 0.0, f4Y + 2.66, 47.28, 1.4, 0.18, 0.12, 'lampGlow', { color: [0.95, 0.18, 0.16], emissive: 0.85 });
+    engine.addNode({ pos: [0, f4Y + 0.42, 52.0], mesh: engine.cylinder(0.24, 0.30, 0.84, 14), tex: 'chromePolished' });
+    wBox(0, f4Y + 0.88, 52.0, 0.82, 0.14, 2.20, 'metal', { color: [0.20, 0.24, 0.26], collide: true });
+    wBox(0, f4Y + 0.98, 52.0, 0.78, 0.08, 2.12, 'clothesFabric', { color: [0.16, 0.46, 0.44] });
+    engine.addNode({ pos: [0, f4Y + 2.48, 52.0], mesh: engine.cylinder(0.46, 0.18, 0.16, 16), tex: 'whitePorcelain' });
+    engine.addNode({ pos: [0, f4Y + 2.39, 52.0], mesh: engine.cylinder(0.36, 0.36, 0.03, 16), tex: 'lampGlow', color: [0.90, 0.98, 1.0], emissive: 0.65 });
+
+    // Massacre Victims + Blood Pools across Floors 1 & 4 (including the victim the Monster is eating on Floor 4!)
+    function spawnVictimBody(vx, vy, vz, rotY, scrubsTint) {
+      const victim = engine.addNode({ pos: [vx, vy + 0.015, vz], rot: [0, rotY, 0] });
+      wBox(0.05, 0.008, 0.05, 1.75, 0.01, 1.45, 'bloodPool', { stretchUV: true, doubleSided: true, parent: victim });
+      wBox(0, 0.12, 0, 0.42, 0.20, 0.58, 'clothesFabric', { color: scrubsTint, parent: victim });
+      engine.addNode({ pos: [0.06, 0.13, -0.40], mesh: makeSphereMesh(0.115, 10, 8), tex: 'whitePorcelain', color: [0.68, 0.54, 0.48] }, victim);
+      wBox(-0.28, 0.09, -0.18, 0.12, 0.10, 0.52, 'clothesFabric', { color: scrubsTint, rot: [0, 0.55, 0], parent: victim });
+      wBox( 0.26, 0.09,  0.04, 0.12, 0.10, 0.48, 'clothesFabric', { color: scrubsTint, rot: [0, -0.42, 0], parent: victim });
+      wBox(-0.12, 0.10,  0.52, 0.16, 0.12, 0.64, 'clothesFabric', { color: [0.16, 0.18, 0.22], rot: [0, 0.18, 0], parent: victim });
+      wBox( 0.14, 0.10,  0.50, 0.16, 0.12, 0.62, 'clothesFabric', { color: [0.16, 0.18, 0.22], rot: [0, -0.26, 0], parent: victim });
+    }
+    spawnVictimBody(1.25, 0, 37.6, 0.65, [0.22, 0.46, 0.64]);
+    spawnVictimBody(-2.35, 0, 41.8, -1.15, [0.88, 0.88, 0.90]);
+    spawnVictimBody(0.0, f4Y, 50.8, 0.35, [0.22, 0.46, 0.64]); // 4th floor victim being eaten!
+    [
+      [0.6, 0, 40.2, 1.1, 1.4], [-0.4, 0, 44.5, 0.9, 1.6], [0.0, f4Y, 51.8, 2.2, 2.2], [0.2, f4Y, 48.8, 1.3, 1.5]
+    ].forEach(([bx, by, bz, bw, bd]) => {
+      wBox(bx, by + 0.014, bz, bw, 0.01, bd, 'bloodPool', { stretchUV: true, doubleSided: true });
+    });
+
+    // Weak Flickering Fluorescent Hospital Lights on ALL 4 Floors!
+    const hospitalLights = [];
+    for (let fl = 0; fl < 4; fl++) {
+      const ly = fl * FH + 3.25;
+      const bulb1 = wBox(0, ly + 0.22, 39.0, 1.2, 0.06, 0.16, 'lampGlow', { color: [0.76, 0.90, 0.96], emissive: 0.45 });
+      const l1 = engine.addLight([0, ly, 39.0], [0.58, 0.72, 0.78], 5.6, true);
+      const bulb2 = wBox(0, ly + 0.22, 50.5, 1.2, 0.06, 0.16, 'lampGlow', { color: [0.88, 0.42, 0.40], emissive: 0.40 });
+      const l2 = engine.addLight([0, ly, 50.5], fl === 3 ? [0.76, 0.32, 0.30] : [0.56, 0.70, 0.76], 5.4, true);
+      hospitalLights.push({ light: l1, bulb: bulb1, seed: fl * 3.1 + 0.7, baseRange: 5.6 });
+      hospitalLights.push({ light: l2, bulb: bulb2, seed: fl * 5.7 + 2.3, baseRange: 5.4 });
+    }
+
+    // --- 3D MONSTER STARTING ON FLOOR 4 EATING A VICTIM ([-0.65, 10.80, 51.4]) ---
+    if (global.MonsterFactory && global.MonsterFactory.createMonster) {
+      state.hospitalMonster = global.MonsterFactory.createMonster(engine, {
+        pos: [-0.65, f4Y, 51.4],
+        rot: [0, Math.PI, 0],
+        scale: 1.06,
+        visible: true
+      });
+    }
+
+    function triggerSoundEvent(sx, sy, sz, radius) {
+      state.monsterState.soundTarget = [sx, sy, sz];
+      state.monsterState.soundTimer = 14.0;
+      if (state.hospitalMonster) {
+        const mPos = state.hospitalMonster.root.pos;
+        const d = Math.hypot(mPos[0] - sx, (mPos[1] - sy) * 1.4, mPos[2] - sz);
+        if (d <= (radius || 28)) {
+          if (!state.monsterState.hasNoticed) {
+            state.monsterState.hasNoticed = true;
+            if (global.SoundEngine.playMonsterSound) global.SoundEngine.playMonsterSound('notice');
+          }
+        }
+      }
+    }
+
+    // Updater: 5000W Energy Drain, Giant HGP Tractor Generator, Elevator & Stairs Physics, Flickering Lights, Guarita & Monster AI!
+    let timeAcc = 0;
+    function update(dt, loadInfo) {
+      timeAcc += dt;
+      const clDt = Math.min(0.05, dt);
+
+      const totalWatts = (loadInfo && typeof loadInfo.totalWatts === 'number') ? loadInfo.totalWatts : 0;
+      const items = (loadInfo && Array.isArray(loadInfo.items)) ? loadInfo.items : [];
+      state.currentWatts = state.powerOn ? totalWatts : 0;
+      state.activeLoads = state.powerOn ? items : [];
+
+      if (state.powerOn && state.energy > 0) {
+        if (totalWatts > 0.0001) {
+          state.energy = Math.max(0, state.energy - totalWatts * clDt);
+        }
+        state.fuel = (state.energy / state.maxEnergy) * 100;
         redrawFuelPanel(false);
 
-        // Low fuel warnings
         if (!state.lowFuelWarned && state.fuel <= 22 && state.fuel > 10) {
           state.lowFuelWarned = true;
-          callbacks.onSubtitle && callbacks.onSubtitle('⚠ Gasolina do motor gerador abaixo de 22%! Vá ao corredor externo abastecer.');
+          callbacks.onSubtitle && callbacks.onSubtitle('⚠ Carga do motor abaixo de 22% (<1100W)! Pegue um galão, encha e abasteça nos fundos.');
         }
         if (!state.critFuelWarned && state.fuel <= 8 && state.fuel > 0) {
           state.critFuelWarned = true;
-          callbacks.onSubtitle && callbacks.onSubtitle('🚨 CRÍTICO: Motor quase sem gasolina! A energia da casa vai cair!');
+          callbacks.onSubtitle && callbacks.onSubtitle('🚨 CRÍTICO: Motor quase sem carga! A energia da casa vai cair!');
         }
 
-        // Physical engine flywheel spin & realistic vibration chug (sputters below 12%)
         const sputter = state.fuel < 12 ? (0.45 + 0.55 * Math.abs(Math.sin(timeAcc * 14))) : 1.0;
-        genFlywheel.rot[0] += dt * 16.0 * sputter;
-        genVibeRoot.pos[1] = Math.sin(timeAcc * 58) * 0.0045 * sputter;
-        genVibeRoot.pos[0] = Math.cos(timeAcc * 47) * 0.0025 * sputter;
+        genFlywheel.rot[0] += clDt * 18.0 * sputter;
+        genVibeRoot.pos[1] = Math.sin(timeAcc * 62) * 0.0012 * sputter;
+        genVibeRoot.pos[0] = 0;
 
-        // Beacon pulse amber when low fuel
         if (state.fuel <= 22) {
           const pulse = 0.55 + 0.45 * Math.sin(timeAcc * 8);
           beaconBulb.color = [1.0, 0.65, 0.15];
@@ -542,16 +2089,17 @@
           beaconLight.color = [0.25, 0.95, 0.55];
         }
 
-        // Distance-attenuated continuous generator engine sound
         if (global.SoundEngine.setGeneratorSound) {
-          const d = Math.hypot(engine.player.x - (-3.95), engine.player.z - 4.65);
-          const vol = Math.max(0.025, 0.28 * Math.max(0, 1 - d / 16.5)) * sputter;
+          const d = Math.hypot(engine.player.x, engine.player.z - (-10.82));
+          const vol = Math.max(0.02, 0.26 * Math.max(0, 1 - d / 16.5)) * sputter;
           global.SoundEngine.setGeneratorSound(true, vol);
         }
 
-        // BLACKOUT! Gasoline just hit 0%!
-        if (state.fuel <= 0) {
+        if (state.energy <= 0) {
+          state.energy = 0;
           state.fuel = 0;
+          state.currentWatts = 0;
+          state.activeLoads = [];
           state.powerOn = false;
           genVibeRoot.pos[0] = 0;
           genVibeRoot.pos[1] = 0;
@@ -560,23 +2108,257 @@
           if (global.SoundEngine.setGeneratorSound) global.SoundEngine.setGeneratorSound(false);
           if (global.SoundEngine.playPowerOutage) global.SoundEngine.playPowerOutage();
           callbacks.onPowerChange && callbacks.onPowerChange(false);
-          callbacks.onSubtitle && callbacks.onSubtitle('⚡ A GASOLINA ACABOU! A energia da casa caiu! Saia pelo corredor externo e abasteça o motor gerador!');
+          callbacks.onSubtitle && callbacks.onSubtitle('⚡ OS 5000W ACABARAM! Pegue um galão, encha e abasteça o motor atrás da casa!');
         }
       } else {
-        // Power is OUT: eerie pulsing red emergency LED on panel
+        redrawFuelPanel(false);
         const redPulse = 0.45 + 0.55 * Math.abs(Math.sin(timeAcc * 3.5));
         beaconBulb.color = [1.0, 0.18, 0.15];
         beaconBulb.emissive = redPulse;
-        beaconLight.range = 2.6 * redPulse;
+        beaconLight.range = 2.0 * redPulse;
       }
 
-      // Live skeletal idle animation on Porch Visitor when present!
+      // Giant 5x Hospital Tractor Generator animation & massive distance-attenuated roar!
+      if (state.hospitalPowerOn && state.hospitalFuel > 0) {
+        hGenFlywheel.rot[0] += clDt * 22.0;
+        hGenVibe.pos[1] = Math.sin(timeAcc * 48) * 0.005;
+        state.hospitalFuel = Math.max(0, state.hospitalFuel - clDt * 0.08);
+        if (global.SoundEngine.setHospitalGeneratorSound) {
+          const dH = Math.hypot(engine.player.x - (-14.8), engine.player.z - 39.5, engine.player.y * 0.45);
+          const volH = Math.max(0.04, 0.85 * Math.max(0, 1 - dH / 38.0));
+          global.SoundEngine.setHospitalGeneratorSound(true, volH);
+        }
+        if (state.hospitalFuel <= 0) {
+          state.hospitalPowerOn = false;
+          if (global.SoundEngine.setHospitalGeneratorSound) global.SoundEngine.setHospitalGeneratorSound(false);
+        }
+      } else {
+        hGenVibe.pos[1] = 0;
+        if (global.SoundEngine.setHospitalGeneratorSound) global.SoundEngine.setHospitalGeneratorSound(false);
+      }
+
+      // Smooth Elevator Cab Motion & Multi-Story Walkable Stair Elevation Resolver
+      const targetElevY = state.elevatorTargetFloor * FH;
+      if (Math.abs(targetElevY - state.elevatorY) > 0.01) {
+        const dir = Math.sign(targetElevY - state.elevatorY);
+        const step = dir * Math.min(Math.abs(targetElevY - state.elevatorY), clDt * 2.2);
+        const prevElevY = state.elevatorY;
+        state.elevatorY += step;
+        const px = engine.player.x, py = engine.player.y, pz = engine.player.z;
+        if (px >= -10.6 && px <= -7.3 && pz >= 48.6 && pz <= 51.6 && Math.abs(py - prevElevY) < 0.7) {
+          engine.player.y = state.elevatorY;
+        }
+      } else {
+        state.elevatorY = targetElevY;
+        state.elevatorFloor = state.elevatorTargetFloor;
+      }
+      elevatorCab.pos[1] = state.elevatorY;
+
+      // Walkable 4-Story Interior & Emergency Staircases!
+      const px = engine.player.x, pz = engine.player.z;
+      let py = engine.player.y;
+      if (py > -1.5) { // Skip if player is down in house basement
+        let onStair = false;
+        const allFlights = mainStairFlights.concat(extStairFlights);
+        for (const sf of allFlights) {
+          if (px >= sf.x1 && px <= sf.x2 && pz >= sf.z1 && pz <= sf.z2) {
+            const tRamp = (pz - sf.z1) / (sf.z2 - sf.z1);
+            const rY = sf.y0 + tRamp * (sf.y1 - sf.y0);
+            if (Math.abs(py - rY) <= 1.25) {
+              engine.player.y = rY;
+              py = rY;
+              onStair = true;
+              break;
+            }
+          }
+        }
+        // Snap cleanly to current story landing outside stairs/elevator
+        const inHospFloor = (px >= -11.0 && px <= 11.0 && pz >= 33.4 && pz <= 56.5);
+        const onExtLanding = (px >= -13.6 && px <= -10.8 && pz >= 43.2 && pz <= 53.0);
+        if (!onStair && (inHospFloor || onExtLanding)) {
+          const fl = Math.max(0, Math.min(3, Math.round(py / FH)));
+          engine.player.y = fl * FH;
+        } else if (!inHospFloor && !onExtLanding && !onStair && py > 0.1) {
+          engine.player.y = 0;
+        }
+      }
+
+      // Weak Flickering Hospital Lights on all 4 floors!
+      for (const hl of hospitalLights) {
+        const wv = Math.sin(timeAcc * 11.3 + hl.seed) * Math.sin(timeAcc * 29.7 + hl.seed * 2);
+        const drop = ((timeAcc + hl.seed) % 3.8) > 3.55;
+        const mult = drop ? 0.12 : (0.38 + 0.34 * (wv * 0.5 + 0.5));
+        hl.light.enabled = true;
+        hl.light.range = hl.baseRange * mult;
+        hl.bulb.emissive = 0.25 + 0.45 * mult;
+      }
+
+      // Eerie flickering sodium-vapor streetlight pole along the dirt road!
+      const flickWave = Math.sin(timeAcc * 2.1) + 0.6 * Math.sin(timeAcc * 13.7) + 0.35 * Math.sin(timeAcc * 31.3);
+      const isDroppedOut = (timeAcc % 5.4) > 4.92 && (timeAcc % 5.4) < 5.18;
+      const lampInt = isDroppedOut ? 0.08 : Math.max(0.25, Math.min(1.0, 0.72 + flickWave * 0.28));
+      streetLampBulb.emissive = lampInt;
+      streetLampLight.enabled = lampInt > 0.15;
+      streetLampLight.range = 13.5 * lampInt;
+
+      // HGP rooftop aircraft warning beacon pulse & sliding glass doors animation
+      hgpBeacon.emissive = (Math.sin(timeAcc * 2.8) > 0.1) ? 0.95 : 0.08;
+      const targetSlide = hgpDoorsOpen ? 1.0 : 0.0;
+      hgpDoorSlide += (targetSlide - hgpDoorSlide) * Math.min(1, clDt * 4.5);
+      hgpDoorLeft.pos[0]  = -0.64 - hgpDoorSlide * 1.18;
+      hgpDoorRight.pos[0] =  0.64 + hgpDoorSlide * 1.18;
+
+      // Smooth 3D Iron Gate Leaves & Fluid Swinging Chains + Brass Padlock animation
+      const gTarget = state.gateOpen ? 1.42 : 0.0;
+      leftGatePivot.rot[1]  += (gTarget - leftGatePivot.rot[1]) * Math.min(1, clDt * 4.5);
+      rightGatePivot.rot[1] += (-gTarget - rightGatePivot.rot[1]) * Math.min(1, clDt * 4.5);
+      const chainBaseZ = state.gateUnlocked ? -0.45 : 0.0;
+      chainHangPivot.rot[2] += (chainBaseZ - chainHangPivot.rot[2]) * Math.min(1, clDt * 6.0);
+      chainHangPivot.rot[0] = Math.sin(timeAcc * 2.15) * (state.gateOpen ? 0.12 : 0.055);
+      padlockRoot.visible = !state.gateUnlocked;
+      for (const ch of padlockRoot.children) ch.visible = !state.gateUnlocked;
+
+      // Guarita Guard leaves & closes window curtain as soon as the player finds the key!
+      if (state.keyFound) {
+        if (!guaritaLeftTriggered) {
+          guaritaLeftTriggered = true;
+          setTreeVisible(guaritaGuardChar.root, false);
+          guaritaLight.enabled = false;
+          guaritaBulb.emissive = 0.0;
+        }
+        guaritaCurtainClosedProg = Math.min(1, guaritaCurtainClosedProg + clDt * 2.6);
+        const sY = 0.08 + guaritaCurtainClosedProg * 0.92;
+        guaritaCurtain.scale[1] = sY;
+        guaritaCurtain.pos[1] = 2.09 - (1.06 * (sY - 0.08)) * 0.5;
+      } else if (guaritaGuardChar) {
+        guaritaGuardChar.update(clDt, { mode: 'idle', npcIdle: true });
+        guaritaGuardChar.root.rot[1] = Math.sin(timeAcc * 0.85) * 0.22;
+      }
+
       if (visitorChar && porchVisitor.visible) {
-        visitorChar.update(dt, { mode: 'idle', npcIdle: true });
+        visitorChar.update(clDt, { mode: 'idle', npcIdle: true });
+      }
+
+      // --- FULL HORROR MONSTER AI (4th Floor Feed -> Sound / Smell >1d unwashed / Light Slow / Flashlight Face Freeze / Shadow Sprint!) ---
+      if (state.hospitalMonster) {
+        const ms = state.monsterState;
+        const mRoot = state.hospitalMonster.root;
+        if (ms.attackCooldown > 0) ms.attackCooldown = Math.max(0, ms.attackCooldown - clDt);
+        if (ms.soundTimer > 0) {
+          ms.soundTimer = Math.max(0, ms.soundTimer - clDt);
+          if (ms.soundTimer <= 0) ms.soundTarget = null;
+        }
+
+        const smelly = !!(loadInfo && loadInfo.unwashed);
+        // As soon as anyone reaches Floor 4 (py >= 9.4) or smells unwashed >1 day, creature notices!
+        if (!ms.hasNoticed && ((py >= 9.4 && pz >= 33.0) || smelly)) {
+          ms.hasNoticed = true;
+          if (global.SoundEngine.playMonsterSound) global.SoundEngine.playMonsterSound('notice');
+          callbacks.onSubtitle && callbacks.onSubtitle(
+            smelly
+              ? '👁🩸 A criatura sentiu seu cheiro de longe (>1 dia sem banho) e está vindo atrás de você!'
+              : '👁🩸 A criatura no 4º andar percebeu você! Aponte a lanterna no rosto dela para paralisá-la!'
+          );
+        }
+
+        if (!ms.hasNoticed) {
+          ms.mode = 'feed';
+          state.hospitalMonster.update(clDt, { mode: 'feed' });
+        } else {
+          // Check if player's flashlight beam is aimed straight into its face!
+          let paralyzed = false;
+          const eye = engine.getEyePos();
+          const fwd = engine.getForwardDir();
+          const headPos = state.hospitalMonster.getHeadWorldPos();
+          const hdx = headPos[0] - eye[0], hdy = headPos[1] - eye[1], hdz = headPos[2] - eye[2];
+          const hDist = Math.hypot(hdx, hdy, hdz);
+          const fPow = (engine.player.flashlightPower !== undefined) ? engine.player.flashlightPower : 1.0;
+          if (engine.player.flashlight && fPow > 0.15 && hDist < 15.0 && Math.abs(hdy) < 2.5) {
+            const dotAim = (fwd[0] * hdx + fwd[1] * hdy + fwd[2] * hdz) / Math.max(0.01, hDist);
+            if (dotAim > 0.90) paralyzed = true;
+          }
+
+          if (paralyzed) {
+            ms.mode = 'paralyzed';
+            if (!ms.paralyzedSoundPlayed) {
+              ms.paralyzedSoundPlayed = true;
+              if (global.SoundEngine.playMonsterSound) global.SoundEngine.playMonsterSound('freeze');
+            }
+            mRoot.rot[1] = Math.atan2(px - mRoot.pos[0], pz - mRoot.pos[2]);
+            state.hospitalMonster.update(clDt, { mode: 'paralyzed' });
+          } else {
+            ms.paralyzedSoundPlayed = false;
+            // Determine target: smelly chases player persistently; else sound if active, or player!
+            const useSound = (!smelly && ms.soundTarget && Math.hypot(px - mRoot.pos[0], pz - mRoot.pos[2]) > 9.0);
+            const tPos = useSound ? ms.soundTarget : [px, Math.max(0, py), pz];
+            const mx = mRoot.pos[0], my = mRoot.pos[1], mz = mRoot.pos[2];
+
+            // Floor lighting check: under daylight outdoors or near bright enabled light -> SLOW ('stalk'); in shadow -> FAST ('run')!
+            let inLight = !engine.isNight;
+            if (!inLight) {
+              for (let li = 0; li < engine.lights.length; li++) {
+                const lt = engine.lights[li];
+                if (!lt.enabled || lt.range < 4.5) continue;
+                const d2 = (lt.pos[0] - mx) ** 2 + (lt.pos[1] - (my + 1.2)) ** 2 + (lt.pos[2] - mz) ** 2;
+                if (d2 < (lt.range * lt.range * 0.58)) {
+                  inLight = true;
+                  break;
+                }
+              }
+            }
+            const speed = inLight ? 1.55 : 4.55;
+            ms.mode = inLight ? 'stalk' : 'run';
+
+            // Floor-aware waypoint: navigate via Main Stairwell if target is on a different story!
+            let gx = tPos[0], gz = tPos[2], gy = tPos[1];
+            const dY = gy - my;
+            if (Math.abs(dY) > 1.8) {
+              // Route via stairwell center [9.45, 51.8] or descend/ascend vertically cleanly along stair path
+              const distStair = Math.hypot(mx - 9.45, mz - 51.8);
+              if (distStair > 1.8) {
+                gx = 9.45; gz = 51.8;
+              } else {
+                const vyStep = Math.sign(dY) * Math.min(Math.abs(dY), speed * 0.85 * clDt);
+                mRoot.pos[1] += vyStep;
+              }
+            }
+
+            const dx = gx - mx, dz = gz - mz;
+            const dHoriz = Math.hypot(dx, dz);
+            if (dHoriz > 0.35) {
+              const step = Math.min(dHoriz, speed * clDt);
+              mRoot.pos[0] += (dx / dHoriz) * step;
+              mRoot.pos[2] += (dz / dHoriz) * step;
+              mRoot.rot[1] = Math.atan2(dx, dz);
+            }
+            state.hospitalMonster.update(clDt, { mode: ms.mode });
+
+            // Attack player if caught!
+            const dPlayer = Math.hypot(px - mRoot.pos[0], pz - mRoot.pos[2]);
+            if (dPlayer < 1.15 && Math.abs(py - mRoot.pos[1]) < 1.4 && ms.attackCooldown <= 0) {
+              ms.attackCooldown = 2.6;
+              if (global.SoundEngine.playMonsterSound) global.SoundEngine.playMonsterSound('bite');
+              callbacks.onMonsterHit && callbacks.onMonsterHit();
+            }
+          }
+        }
       }
     }
 
-    return { state, update, refuelGenerator };
+    function dropHeldCan() {
+      if (!state.heldCan.hasCan) return;
+      state.heldCan.hasCan = false;
+      state.heldCan.fuel = 0;
+      for (let i = 0; i < restingCans.length; i++) {
+        if (!restingCans[i].node.visible) {
+          setTreeVisible(restingCans[i].node, true);
+          break;
+        }
+      }
+      callbacks.onInventoryChanged && callbacks.onInventoryChanged();
+    }
+
+    return { state, update, refuelGenerator: pourIntoGenerator, dropHeldCan, triggerSoundEvent };
   }
 
   global.ExteriorBuilder = { buildCena2 };

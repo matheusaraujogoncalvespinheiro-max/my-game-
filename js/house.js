@@ -30,6 +30,10 @@
       nightstandDrawerOpen: false,
       cabinetOpen: false,
       drawerOpen: false,
+      chestOpen: false,
+      kitchenSinkOn: false,
+      flashlightInChest: true,
+      switches: [],
       hangers: [],
       potinhos: [],
       frontDoorLocked: false,
@@ -38,6 +42,7 @@
       lights: {},
       vanityGlobes: []
     };
+    const playerIsOutside = () => (callbacks.isOutside ? callbacks.isOutside() : false);
 
     // Pixelated looping video textures for Bedroom Windows (CORS-safe via data URIs on file://)
     const videoUpdaters = [];
@@ -164,27 +169,104 @@
             color: color || [1, 1, 1],
             collide: isFullHeight && seg.top > 1.2
           });
+          if (isFullHeight && seg.top > 0.4 && seg.top <= 1.25) {
+            engine.addCollider(seg.from, seg.to, centerCoord - thickness * 0.5, centerCoord + thickness * 0.5, { minY: baseY, maxY: baseY + height, active: true });
+          }
         } else {
           // Wall spans Z from seg.from..seg.to at X = centerCoord
           box(centerCoord, midY, mid, thickness, h, len, tex, {
             color: color || [1, 1, 1],
             collide: isFullHeight && seg.top > 1.2
           });
+          if (isFullHeight && seg.top > 0.4 && seg.top <= 1.25) {
+            engine.addCollider(centerCoord - thickness * 0.5, centerCoord + thickness * 0.5, seg.from, seg.to, { minY: baseY, maxY: baseY + height, active: true });
+          }
         }
       }
     }
 
-    // Helper: build ceiling lamp with point light
+    // Helper: build ceiling lamp with balanced, natural room illumination
     function buildCeilingLamp(id, x, y, z, color, range, initialOn = true) {
       box(x, y + 0.14, z, 0.03, 0.28, 0.03, 'metal');
       const shade = box(x, y, z, 0.26, 0.1, 0.26, 'metal', { color: [0.6, 0.65, 0.6] });
       const bulb = box(x, y - 0.06, z, 0.12, 0.07, 0.12, 'lampGlow', {
-        emissive: initialOn ? 0.75 : 0.0
+        emissive: initialOn ? 0.85 : 0.0
       });
-      const light = engine.addLight([x, y - 0.15, z], color, range, initialOn);
+      const balColor = [color[0] * 1.05, color[1] * 1.05, color[2] * 1.05];
+      const balRange = Math.max(range * 1.42, 9.2);
+      const light = engine.addLight([x, y - 0.22, z], balColor, balRange, initialOn);
       state.lights[id] = { light, bulb, shade, on: initialOn };
       return state.lights[id];
     }
+
+    // Helper: Functional 3D Wall Light Switch ('Interruptor') per Room
+    function buildWallSwitch(id, roomLabel, lightIds, cfg) {
+      const root = engine.addNode({
+        pos: [cfg.x, cfg.y, cfg.z],
+        rot: [0, cfg.axis === 'x' ? (cfg.dir > 0 ? Math.PI * 0.5 : -Math.PI * 0.5) : (cfg.dir > 0 ? 0 : Math.PI), 0]
+      });
+      const toggleSwitch = () => {
+        const entries = lightIds.map((lid) => state.lights[lid]).filter(Boolean);
+        const curOn = entries.some((e) => e.on);
+        const nextOn = !curOn;
+        entries.forEach((entry) => {
+          entry.on = nextOn;
+          const lit = state.powerOn && nextOn;
+          if (entry.light) entry.light.enabled = lit;
+          if (entry.bulb) entry.bulb.emissive = lit ? 0.85 : 0.0;
+          if (entry.shade && entry.shade.emissive !== undefined && entry === state.lights.bedLamp) {
+            entry.shade.emissive = lit ? 0.30 : 0.0;
+          }
+        });
+        global.SoundEngine.playSwitchClick();
+        if (!state.powerOn) {
+          callbacks.onSubtitle && callbacks.onSubtitle(`Interruptor (${roomLabel}): cliquei, mas a casa está sem energia do gerador!`);
+        } else {
+          callbacks.onSubtitle && callbacks.onSubtitle(`💡 Luz — ${roomLabel}: ${nextOn ? 'LIGADA' : 'DESLIGADA'}.`);
+        }
+      };
+      const swInteract = {
+        getLabel: () => {
+          const isOn = lightIds.some((lid) => state.lights[lid] && state.lights[lid].on);
+          return `💡 Interruptor (${roomLabel}) — ${isOn ? 'Desligar' : 'Ligar'}`;
+        },
+        onInteract: toggleSwitch
+      };
+      box(0, 0, 0.008, 0.095, 0.145, 0.016, 'whitePorcelain', { color: [0.92, 0.90, 0.86], parent: root, interactable: swInteract });
+      box(0, 0, 0.017, 0.044, 0.068, 0.008, 'whitePorcelain', { color: [0.76, 0.74, 0.70], parent: root });
+      const leverPivot = engine.addNode({ pos: [0, 0, 0.021] }, root);
+      box(0, 0, 0.006, 0.032, 0.048, 0.014, 'whitePorcelain', { color: [0.96, 0.95, 0.92], parent: leverPivot, interactable: swInteract });
+      const pilotLed = box(0, 0.052, 0.018, 0.014, 0.008, 0.005, 'lampGlow', { color: [1.0, 0.55, 0.18], emissive: 0.0, parent: root });
+      state.switches.push({ id, lightIds, lever: leverPivot, pilotLed });
+      return root;
+    }
+
+    // Helper: Detailed 3D Tactical Flashlight Model (placed in Kitchen Chest & held in right hand when active!)
+    function build3DFlashlight(parent, interactable = null) {
+      const fl = engine.addNode({ pos: [0, 0, 0] }, parent);
+      engine.addNode({ pos: [0, 0, 0.05], rot: [Math.PI * 0.5, 0, 0], mesh: engine.cylinder(0.022, 0.022, 0.16, 16), tex: 'metal', color: [0.14, 0.16, 0.18], interactable }, fl);
+      engine.addNode({ pos: [0, 0, 0.06], rot: [Math.PI * 0.5, 0, 0], mesh: engine.cylinder(0.024, 0.024, 0.09, 16), tex: 'metal', color: [0.09, 0.10, 0.11], interactable }, fl);
+      engine.addNode({ pos: [0, 0, 0.135], rot: [Math.PI * 0.5, 0, 0], mesh: engine.cylinder(0.024, 0.020, 0.022, 16), tex: 'chromePolished', color: [0.48, 0.52, 0.54], interactable }, fl);
+      engine.addNode({ pos: [0, 0, -0.055], rot: [Math.PI * 0.5, 0, 0], mesh: engine.cylinder(0.022, 0.036, 0.055, 18), tex: 'metal', color: [0.18, 0.20, 0.22], interactable }, fl);
+      engine.addNode({ pos: [0, 0, -0.082], mesh: engine.torus(0.035, 0.005, 18, 8), tex: 'chromePolished', color: [0.75, 0.78, 0.78] }, fl);
+      const lens = engine.addNode({ pos: [0, 0, -0.084], rot: [Math.PI * 0.5, 0, 0], mesh: engine.cylinder(0.031, 0.031, 0.006, 18), tex: 'lampGlow', color: [0.95, 1.0, 0.88], emissive: 0.75, interactable }, fl);
+      box(0, 0.025, -0.005, 0.014, 0.009, 0.022, 'clothesFabric', { color: [0.85, 0.16, 0.14], parent: fl });
+      return { root: fl, lens };
+    }
+
+    const handFlash = build3DFlashlight(null, null);
+    // Attach realistic 3D right hand, thumb, curled fingers, wrist & jacket forearm sleeve so flashlight never floats!
+    const handCol = [0.88, 0.75, 0.64];
+    const sleeveCol = [0.20, 0.28, 0.25];
+    box(0.012, -0.012, 0.055, 0.042, 0.046, 0.088, 'whitePorcelain', { color: handCol, parent: handFlash.root }); // Palm gripping barrel
+    box(-0.016, 0.012, 0.032, 0.024, 0.022, 0.048, 'whitePorcelain', { color: handCol, rot: [0.25, 0.3, 0], parent: handFlash.root }); // Thumb
+    [-0.012, 0.010, 0.032].forEach((fz) => {
+      box(-0.008, -0.026, 0.055 + fz, 0.048, 0.020, 0.018, 'whitePorcelain', { color: handCol, parent: handFlash.root }); // Curled fingers
+    });
+    engine.addNode({ pos: [0.022, -0.032, 0.19], rot: [Math.PI * 0.5 - 0.16, -0.18, 0], mesh: engine.cylinder(0.034, 0.046, 0.22, 12), tex: 'clothesFabric', color: sleeveCol }, handFlash.root);
+    engine.addNode({ pos: [0.048, -0.068, 0.34], rot: [Math.PI * 0.5 - 0.18, -0.20, 0], mesh: engine.cylinder(0.046, 0.056, 0.22, 12), tex: 'clothesFabric', color: sleeveCol }, handFlash.root);
+    handFlash.root.visible = false;
+    engine.handFlashlight = handFlash.root;
 
     // Helper: Bug-Free Elegant Architectural 3D Door (clean pivot, zero clipping, sculpted cylindrical brass hardware & silky spring-damper swing!)
     function buildDoor(cfg) {
@@ -286,6 +368,18 @@
             return doorData.open ? `Fechar porta (${cfg.name})` : `Abrir porta (${cfg.name})`;
           },
           onInteract: () => {
+            if (playerIsOutside()) {
+              if (!cfg.isFront) {
+                global.SoundEngine.playLockedRattle();
+                callbacks.onSubtitle && callbacks.onSubtitle('🚪 Portas internas só podem ser abertas por dentro da casa.');
+                return;
+              }
+              if (!doorData.open) {
+                global.SoundEngine.playLockedRattle();
+                callbacks.onSubtitle && callbacks.onSubtitle('🚪 Não é possível abrir a porta principal pelo lado de fora.');
+                return;
+              }
+            }
             doorData.handleDip = 1.0;
             const outsideFront = cfg.isFront && engine.player && engine.player.z > 5.18;
             if (cfg.isFront && !engine.isNight && !doorData.open && !outsideFront) {
@@ -310,6 +404,7 @@
             doorData.delay = doorData.open ? 0.055 : 0.0;
             doorData.targetAngle = doorData.open ? doorData.swingSign * 1.56 : 0;
             global.SoundEngine.playDoorCreak(doorData.open, cfg.isFront ? 'heavy' : 'wood');
+            if (callbacks.onNoise) callbacks.onNoise(cfg.x, 1.0, cfg.z, 22);
             if (callbacks.onSubtitle) {
               if (cfg.isFront && doorData.open) {
                 callbacks.onSubtitle('Você abriu a Porta da Frente. Pode caminhar livremente para o corredor do gerador.');
@@ -446,12 +541,19 @@
         const bTex = cfg.backdropTex || 'exteriorNight';
         const peekAction = {
           getLabel: () => `Espiar pela janela (${cfg.name})`,
-          onInteract: () => callbacks.onWindowPeek && callbacks.onWindowPeek(cfg)
+          onInteract: () => {
+            if (playerIsOutside()) {
+              callbacks.onSubtitle && callbacks.onSubtitle('Você só pode espiar por dentro da janela.');
+              return;
+            }
+            callbacks.onWindowPeek && callbacks.onWindowPeek(cfg);
+          }
         };
-        const bw = cfg.videoSrc ? w + 0.04 : w + 0.4;
-        const bh = cfg.videoSrc ? h + 0.04 : h + 0.35;
+        const bw = cfg.videoSrc ? w - 0.04 : w + 0.4;
+        const bh = cfg.videoSrc ? h - 0.04 : h + 0.35;
+        const backDist = cfg.videoSrc ? 0.04 : 0.26;
         if (cfg.axis === 'z') {
-          box(cfg.x, cy, cfg.z - inward * 0.26, bw, bh, 0.03, bTex, {
+          box(cfg.x, cy, cfg.z - inward * backDist, bw, bh, 0.02, bTex, {
             emissive: 0.78,
             stretchUV: true,
             interactable: peekAction
@@ -563,6 +665,11 @@
               return curtainState.open ? `Fechar ${cfg.name}` : `Abrir ${cfg.name}`;
             },
             onInteract: () => {
+              if (!cfg.isShower && playerIsOutside()) {
+                global.SoundEngine.playLockedRattle();
+                callbacks.onSubtitle && callbacks.onSubtitle('As cortinas só podem ser abertas ou fechadas por dentro da casa.');
+                return;
+              }
               if (!cfg.isShower && !engine.isNight && !curtainState.open) {
                 global.SoundEngine.playLockedRattle();
                 callbacks.onSubtitle && callbacks.onSubtitle('☀ Não pode abrir a cortina durante o dia!');
@@ -688,7 +795,7 @@
       x: -1.9, z: 3.8, interiorSide: 1, width: 1.18, bottomY: 0.85, topY: 2.22, doubleCurtain: true, realExterior: true
     });
 
-    // Hallway Rug & Trapdoor to Basement
+    // Hallway Rug & Trapdoor to Basement (fixed: can both descend AND close the trapdoor anytime!)
     const trapPivot = engine.addNode({ pos: [0, -0.01, -0.1] });
     const trapDoorMesh = engine.box(0.98, 0.05, 0.98, true);
     engine.addNode({
@@ -696,24 +803,42 @@
       mesh: trapDoorMesh,
       tex: 'trapdoor',
       interactable: {
-        getLabel: () => state.trapdoorOpen ? 'Descer para o Porão' : 'Abrir Alçapão do Porão',
+        getLabel: () => state.trapdoorOpen ? '🚪 Fechar Alçapão do Porão' : '🕳 Abrir Alçapão do Porão',
         onInteract: () => {
-          if (!state.trapdoorOpen) {
-            state.trapdoorOpen = true;
-            global.SoundEngine.playDoorCreak(true);
-            callbacks.onSubtitle && callbacks.onSubtitle('O alçapão range ao abrir. Uma escada leva ao porão.');
-          } else {
-            callbacks.onEnterBasement && callbacks.onEnterBasement();
-          }
+          state.trapdoorOpen = !state.trapdoorOpen;
+          global.SoundEngine.playDoorCreak(state.trapdoorOpen, 'wood');
+          if (callbacks.onNoise) callbacks.onNoise(0, 0.2, 0.4, 24);
+          callbacks.onSubtitle && callbacks.onSubtitle(
+            state.trapdoorOpen
+              ? 'O alçapão abriu. Clique na abertura escura no chão para descer ao porão!'
+              : 'Você fechou o alçapão do porão.'
+          );
         }
       }
     }, trapPivot);
+    // Walk-down hatch portal right on the floor opening when trapdoor is open!
+    const trapHolePortal = box(0, -0.03, 0.4, 0.88, 0.04, 0.88, 'metal', {
+      color: [0.02, 0.02, 0.03],
+      visible: false,
+      interactable: {
+        getLabel: () => '🪜 Descer Escada para o Porão',
+        onInteract: () => {
+          if (state.trapdoorOpen && callbacks.onEnterBasement) {
+            callbacks.onEnterBasement();
+          }
+        }
+      }
+    });
 
     const hallwayRug = box(0, 0.025, 0.4, 1.7, 0.02, 2.4, 'rug', {
       stretchUV: true,
       interactable: {
-        getLabel: () => state.rugMoved ? 'Descer / Tapete já afastado' : 'Afastar Tapete do Corredor',
+        getLabel: () => state.rugMoved ? '🧶 Cobrir Alçapão com o Tapete' : '🧶 Afastar Tapete do Corredor',
         onInteract: () => {
+          if (state.rugMoved && state.trapdoorOpen) {
+            callbacks.onSubtitle && callbacks.onSubtitle('Feche o alçapão primeiro antes de puxar o tapete por cima!');
+            return;
+          }
           state.rugMoved = !state.rugMoved;
           global.SoundEngine.playCurtainSwish();
           callbacks.onSubtitle && callbacks.onSubtitle(
@@ -730,37 +855,23 @@
     box(1.42, 0.79, 3.0, 0.32, 0.04, 0.42, 'corkboard', {
       stretchUV: true,
       interactable: {
-        getLabel: () => 'Ler Jornal ("ALERTA HGP PACUJÁ")',
+        getLabel: () => 'Ler Jornal ("ALERTA HGP URGÊNCIA")',
         onInteract: () => callbacks.onShowNote && callbacks.onShowNote(
           'JORNAL — EDIÇÃO DE EMERGÊNCIA',
-          '“O Hospital Geral de Pacujá (HGP - Porte III) entrou em quarentena.\nRelatos de pessoas batendo às portas durante a madrugada.\nNão abra sem olhar pelo olho mágico. Verifique os dentes, os olhos e as mãos.”'
+          '“O Hospital Geral de Urgência (HGP - Porte III) entrou em quarentena.\nRelatos de pessoas batendo às portas durante a madrugada.\nNão abra sem olhar pelo olho mágico. Verifique os dentes, os olhos e as mãos.”'
         )
       }
     });
     // Coat Rack
     box(-1.5, 0.85, 4.68, 0.14, 1.7, 0.14, 'woodDark', { collide: true });
     box(-1.5, 1.68, 4.68, 0.42, 0.12, 0.42, 'woodDark');
-    // Light Switch near Front Door
-    box(0.72, 1.25, 4.98, 0.1, 0.14, 0.04, 'whitePorcelain', {
-      interactable: {
-        getLabel: () => 'Interruptor do Corredor',
-        onInteract: () => {
-          const l = state.lights.hall1;
-          const l2 = state.lights.hall2;
-          const next = !l.on;
-          l.on = l2.on = next;
-          l.light.enabled = l2.light.enabled = next;
-          l.bulb.emissive = l2.bulb.emissive = next ? 0.75 : 0;
-          global.SoundEngine.playSwitchClick();
-        }
-      }
-    });
     // Crooked Hallway Paintings
     box(-1.78, 1.62, -0.4, 0.04, 0.65, 0.5, 'painting1', { rot: [0.06, 0, 0] });
     box( 1.78, 1.62, -0.8, 0.04, 0.58, 0.75, 'painting1', { rot: [-0.04, 0, 0] });
 
-    buildCeilingLamp('hall1', 0, H - 0.18, 2.2, [0.85, 0.92, 0.75], 6.5, true);
-    buildCeilingLamp('hall2', 0, H - 0.18, -2.5, [0.75, 0.88, 0.72], 6.5, true);
+    buildCeilingLamp('hall1', 0, H - 0.18, 2.2, [1.0, 0.94, 0.84], 6.5, true);
+    buildCeilingLamp('hall2', 0, H - 0.18, -2.5, [1.0, 0.94, 0.84], 6.5, true);
+    buildWallSwitch('sw_hallway', 'Corredor Principal', ['hall1', 'hall2'], { x: 1.79, y: 1.28, z: 3.35, axis: 'x', dir: -1 });
 
     // =========================================================================
     // 2. QUARTO DO PROTAGONISTA (BEDROOM): x in [-2.6, 2.6], z in [-9.8, -5.2]
@@ -803,8 +914,8 @@
 
     const bedRoot = engine.addNode({ pos: [-1.68, 0, -7.25] });
     const bedInteractable = {
-      getLabel: () => '🛏 Cama — Descansar / Alternar Dia e Noite',
-      onInteract: () => callbacks.onToggleDayNight && callbacks.onToggleDayNight()
+      getLabel: () => '🛏 Cama — Dormir (Dia -> Noite)',
+      onInteract: () => (callbacks.onSleep ? callbacks.onSleep('bed') : (callbacks.onToggleDayNight && callbacks.onToggleDayNight()))
     };
 
     // 4 Carved Hardwood Corner Posts + Turned Brass-Capped Finials
@@ -926,14 +1037,20 @@
     // Detailed 3D Vintage Bedroom Radio (wood body, glowing tuning dial, speaker grille, knobs & chrome antenna)
     const radioRoot = engine.addNode({ pos: [-0.14, 0.705, -0.02], rot: [0, 0.14, 0] }, nsRoot);
     const radioInteractable = {
-      getLabel: () => state.radioOn ? '📻 Desligar Rádio do Quarto' : '📻 Ligar Rádio do Quarto',
+      getLabel: () => state.radioOn ? '📻 Desligar Rádio do Quarto' : '📻 Ligar Rádio do Quarto (Consome Pilha)',
       onInteract: () => {
+        if (!state.radioOn && callbacks.canUseBattery && !callbacks.canUseBattery()) {
+          global.SoundEngine.playLockedRattle();
+          callbacks.onSubtitle && callbacks.onSubtitle('🔋 O rádio precisa de pilha! Pegue pilhas no escritório ou na mochila.');
+          return;
+        }
         state.radioOn = !state.radioOn;
         radioDialGlow.emissive = state.radioOn ? 0.65 : 0.05;
         global.SoundEngine.playStatic();
+        if (state.radioOn && callbacks.onNoise) callbacks.onNoise(-0.5, 1.0, -9.3, 18);
         callbacks.onSubtitle && callbacks.onSubtitle(
           state.radioOn
-            ? '📻 Rádio: "...chiado... fiquem dentro de casa... HGP Pacujá não responde..."'
+            ? '📻 Rádio: "...chiado... fiquem dentro de casa... Hospital Geral de Urgência não responde..."'
             : '📻 Você desligou o rádio.'
         );
       }
@@ -976,7 +1093,7 @@
       doubleSided: true,
       interactable: bedLampInteract
     }, nsRoot);
-    const bedLampLight = engine.addLight([-0.20, 1.05, -9.20], [1.0, 0.82, 0.56], 4.2, true);
+    const bedLampLight = engine.addLight([-0.20, 1.05, -9.20], [0.95, 0.78, 0.54], 5.2, true);
     state.lights.bedLamp = { light: bedLampLight, bulb: bedLampBulb, shade: bedLampShade, on: true };
 
     // Small Retro Alarm Clock on nightstand tabletop
@@ -1151,6 +1268,7 @@
     engine.addCollider(1.80, 2.58, -8.04, -6.36, { minY: 0, maxY: 2.25, active: true });
 
     buildCeilingLamp('bedroom', 0, H - 0.18, -7.5, [0.95, 0.85, 0.65], 6.5, true);
+    buildWallSwitch('sw_bedroom', 'Quarto', ['bedroom', 'bedLamp'], { x: -0.78, y: 1.28, z: -5.21, axis: 'z', dir: -1 });
 
     // =========================================================================
     // 3. SALA DE ESTAR (LIVING ROOM): x in [-7.0, -2.0], z in [-4.8, -0.4]
@@ -1167,31 +1285,88 @@
 
     buildWindowWithCurtains({
       id: 'living-win', name: 'Cortinas da Sala', axis: 'x',
-      x: -7.05, z: -2.6, interiorSide: 1, width: 1.76, bottomY: 0.78, topY: 2.28, doubleCurtain: true
+      x: -7.05, z: -2.6, interiorSide: 1, width: 1.76, bottomY: 0.78, topY: 2.28, doubleCurtain: true, realExterior: true
     });
 
-    // Sofa (South side facing North TV)
-    box(-4.5, 0.24, -0.95, 2.3, 0.48, 0.9, 'fabricSofa', { collide: true });
-    box(-4.5, 0.62, -0.58, 2.3, 0.45, 0.2, 'fabricSofa'); // backrest
-    box(-5.55, 0.52, -0.95, 0.22, 0.35, 0.88, 'fabricSofa');
-    box(-3.45, 0.52, -0.95, 0.22, 0.35, 0.88, 'fabricSofa');
+    // Realistic 3D Living Room Sofa (South side facing North TV, sculpted cushions, rolled arms & wooden base — Sleepable!)
+    const sofaInteract = {
+      getLabel: () => '🛋 Sofá — Dormir / Descansar (Dia -> Noite)',
+      onInteract: () => (callbacks.onSleep ? callbacks.onSleep('sofa') : (callbacks.onToggleDayNight && callbacks.onToggleDayNight()))
+    };
+    const sofaRoot = engine.addNode({ pos: [-4.5, 0, -0.95] });
+    box(0, 0.12, 0, 2.34, 0.12, 0.92, 'woodDark', { parent: sofaRoot, interactable: sofaInteract });
+    [[-1.08, -0.38], [1.08, -0.38], [-1.08, 0.38], [1.08, 0.38]].forEach(([lx, lz]) => {
+      engine.addNode({ pos: [lx, 0.04, lz], mesh: engine.cylinder(0.036, 0.025, 0.08, 10), tex: 'woodDark' }, sofaRoot);
+    });
+    // Backrest structure & 3 plush angled backrest pillows
+    box(0, 0.56, 0.36, 2.30, 0.76, 0.22, 'fabricSofa', { color: [0.85, 0.82, 0.78], parent: sofaRoot, interactable: sofaInteract });
+    [-0.72, 0, 0.72].forEach((cx) => {
+      box(cx, 0.31, -0.05, 0.68, 0.22, 0.72, 'fabricSofa', { color: [0.98, 0.96, 0.92], parent: sofaRoot, interactable: sofaInteract }); // Seat cushion
+      box(cx, 0.64,  0.20, 0.66, 0.48, 0.18, 'fabricSofa', { color: [1.0, 0.97, 0.94], rot: [0.16, 0, 0], parent: sofaRoot, interactable: sofaInteract }); // Back pillow
+    });
+    // Rounded padded armrests & accent throw pillow
+    [-1.12, 1.12].forEach((ax) => {
+      box(ax, 0.42, 0, 0.22, 0.48, 0.88, 'fabricSofa', { color: [0.92, 0.88, 0.84], parent: sofaRoot });
+      engine.addNode({ pos: [ax, 0.66, 0], rot: [Math.PI * 0.5, 0, 0], mesh: engine.cylinder(0.11, 0.11, 0.88, 14), tex: 'fabricSofa', color: [0.95, 0.92, 0.88] }, sofaRoot);
+    });
+    box(-0.84, 0.48, 0.05, 0.32, 0.28, 0.14, 'clothesFabric', { color: [0.58, 0.24, 0.22], rot: [0.2, 0.45, 0.15], parent: sofaRoot });
+    engine.addCollider(-5.70, -3.30, -1.44, -0.46, { minY: 0, maxY: 1.0, active: true });
 
-    // Living Room Rug & Coffee Table
+    // Living Room Rug, Coffee Table & Detailed 3D TV Remote Control!
     box(-4.5, 0.015, -2.4, 2.4, 0.018, 1.6, 'rug', { stretchUV: true });
-    box(-4.5, 0.22, -2.4, 1.15, 0.44, 0.65, 'woodFurniture', { collide: true });
-
-    // CRT TV on Stand (North wall facing South)
-    box(-4.5, 0.32, -4.35, 1.15, 0.64, 0.55, 'woodDark', { collide: true });
-    box(-4.5, 0.94, -4.35, 0.82, 0.62, 0.52, 'metal', { color: [0.22, 0.24, 0.22] });
-    const tvScreen = box(-4.5, 0.95, -4.08, 0.68, 0.48, 0.03, 'tvAlert', {
-      stretchUV: true,
-      emissive: 0.7,
-      interactable: {
-        getLabel: () => 'TV de Tubo — Mudar Canal / Examinar',
-        onInteract: () => callbacks.onTVInteract && callbacks.onTVInteract()
-      }
+    const coffeeTbl = engine.addNode({ pos: [-4.5, 0, -2.4] });
+    box(0, 0.41, 0, 1.18, 0.045, 0.68, 'woodFurniture', { parent: coffeeTbl });
+    box(0, 0.16, 0, 1.02, 0.03, 0.54, 'woodDark', { parent: coffeeTbl });
+    [[-0.52, -0.28], [0.52, -0.28], [-0.52, 0.28], [0.52, 0.28]].forEach(([lx, lz]) => {
+      engine.addNode({ pos: [lx, 0.20, lz], mesh: engine.cylinder(0.028, 0.020, 0.40, 10), tex: 'woodDark' }, coffeeTbl);
     });
-    const tvLight = engine.addLight([-4.5, 1.0, -3.5], [0.45, 0.95, 0.68], 4.8, true);
+    engine.addCollider(-5.10, -3.90, -2.76, -2.04, { minY: 0, maxY: 0.6, active: true });
+
+    // 3D TV Remote Control sitting on the Coffee Table!
+    const remoteInteract = {
+      getLabel: () => '📺 Pegar Controle Remoto (TV / Câmeras)',
+      onInteract: () => (callbacks.onRemoteInteract ? callbacks.onRemoteInteract() : (callbacks.onTVInteract && callbacks.onTVInteract()))
+    };
+    const remoteRoot = engine.addNode({ pos: [-4.15, 0.445, -2.35], rot: [0, -0.35, 0] });
+    box(0, 0, 0, 0.068, 0.020, 0.205, 'metal', { color: [0.10, 0.11, 0.12], parent: remoteRoot, interactable: remoteInteract });
+    box(-0.018, 0.012, -0.075, 0.016, 0.008, 0.016, 'clothesFabric', { color: [0.85, 0.15, 0.12], parent: remoteRoot, interactable: remoteInteract }); // Power button
+    [-0.018, 0, 0.018].forEach((rx) => {
+      [-0.03, 0.0, 0.03, 0.06].forEach((rz) => {
+        box(rx, 0.012, rz, 0.012, 0.006, 0.014, 'whitePorcelain', { color: [0.76, 0.78, 0.80], parent: remoteRoot, interactable: remoteInteract });
+      });
+    });
+
+    // Detailed 3D TV Media Stand & Realistic Television + Twin Antennas + Speaker Grilles (North wall facing South)
+    const tvStand = engine.addNode({ pos: [-4.5, 0, -4.35] });
+    box(0, 0.32, 0, 1.48, 0.62, 0.56, 'woodDark', { parent: tvStand });
+    box(0, 0.645, 0, 1.54, 0.04, 0.60, 'woodFurniture', { parent: tvStand });
+    [-0.36, 0.36].forEach((dx) => {
+      box(dx, 0.28, 0.285, 0.66, 0.44, 0.02, 'doorTrim', { color: [0.85, 0.78, 0.70], parent: tvStand });
+      engine.addNode({ pos: [dx * 0.25, 0.30, 0.305], rot: [Math.PI * 0.5, 0, 0], mesh: engine.cylinder(0.012, 0.012, 0.02, 10), tex: 'brassPolished' }, tvStand);
+    });
+    engine.addCollider(-5.26, -3.74, -4.66, -4.04, { minY: 0, maxY: 0.7, active: true });
+
+    const tvInteract = {
+      getLabel: () => '📺 TV — Usar Controle / Trocar Câmera ao Vivo',
+      onInteract: () => (callbacks.onRemoteInteract ? callbacks.onRemoteInteract() : (callbacks.onTVInteract && callbacks.onTVInteract()))
+    };
+    const tvChassis = engine.addNode({ pos: [-4.5, 0.99, -4.35] });
+    box(0, 0, 0, 1.12, 0.66, 0.36, 'metal', { color: [0.16, 0.18, 0.18], parent: tvChassis, interactable: tvInteract }); // Main cabinet
+    box(0, -0.32, 0, 0.46, 0.05, 0.28, 'metal', { color: [0.10, 0.11, 0.11], parent: tvChassis }); // Stand base
+    // Beveled screen frame, side stereo speaker grilles & channel indicator dials
+    box(-0.47, 0, 0.185, 0.12, 0.56, 0.02, 'metal', { color: [0.09, 0.10, 0.10], parent: tvChassis });
+    box( 0.47, 0, 0.185, 0.12, 0.56, 0.02, 'metal', { color: [0.09, 0.10, 0.10], parent: tvChassis });
+    box(0.47, -0.22, 0.195, 0.03, 0.02, 0.01, 'lampGlow', { color: [0.95, 0.25, 0.20], emissive: 0.8, parent: tvChassis });
+    // Rabbit-ear telescopic chrome antennas on top of TV
+    engine.addNode({ pos: [-0.08, 0.52, -0.04], rot: [0.15, 0, 0.42], mesh: engine.cylinder(0.004, 0.007, 0.44, 8), tex: 'chromePolished' }, tvChassis);
+    engine.addNode({ pos: [ 0.08, 0.52, -0.04], rot: [0.15, 0, -0.42], mesh: engine.cylinder(0.004, 0.007, 0.44, 8), tex: 'chromePolished' }, tvChassis);
+
+    const tvScreen = box(-4.5, 1.00, -4.155, 0.78, 0.54, 0.025, 'tvAlert', {
+      stretchUV: true,
+      emissive: 0.78,
+      interactable: tvInteract
+    });
+    const tvLight = engine.addLight([-4.5, 1.0, -3.5], [0.72, 0.84, 0.96], 4.6, true);
 
     // Bookshelf & Standing Lamp
     box(-2.55, 1.0, -4.48, 1.1, 2.0, 0.42, 'woodDark', { collide: true });
@@ -1203,13 +1378,15 @@
         onInteract: () => {
           const l = state.lights.living;
           l.on = !l.on;
-          l.light.enabled = l.on;
-          l.bulb.emissive = l.on ? 0.75 : 0;
+          l.light.enabled = state.powerOn && l.on;
+          l.bulb.emissive = (state.powerOn && l.on) ? 0.75 : 0;
           global.SoundEngine.playSwitchClick();
         }
       }
     });
-    const livingLight = engine.addLight([-6.4, 1.65, -4.1], [0.95, 0.86, 0.64], 7.0, true);
+    const livingLight = engine.addLight([-6.4, 1.65, -4.1], [0.92, 0.84, 0.62], 7.8, true);
+    buildCeilingLamp('livingCeil', -4.5, H - 0.18, -2.5, [0.92, 0.86, 0.72], 7.0, true);
+    buildWallSwitch('sw_living', 'Sala de Estar', ['livingCeil', 'living'], { x: -2.01, y: 1.28, z: -1.78, axis: 'x', dir: -1 });
     state.lights.living = { light: livingLight, bulb: floorLampBulb, on: true };
     state.tvScreen = tvScreen;
     state.tvLight = tvLight;
@@ -1228,7 +1405,7 @@
 
     buildWindowWithCurtains({
       id: 'bath-win', name: 'Cortina do Banheiro', axis: 'x',
-      x: -5.45, z: 2.8, interiorSide: 1, width: 0.88, bottomY: 1.15, topY: 2.25, pullSide: -1
+      x: -5.45, z: 2.8, interiorSide: 1, width: 0.88, bottomY: 1.15, topY: 2.25, pullSide: -1, realExterior: true
     });
 
     // =========================================================================
@@ -1707,8 +1884,10 @@
         global.SoundEngine.setShowerWater(state.showerOn);
       }
       global.SoundEngine.playSwitchClick();
+      if (state.showerOn && callbacks.onTakeShower) callbacks.onTakeShower();
+      if (state.showerOn && callbacks.onNoise) callbacks.onNoise(-3.0, 1.0, 3.0, 16);
       callbacks.onSubtitle && callbacks.onSubtitle(
-        state.showerOn ? '🚿 Você ligou a ducha da banheira.' : '🚿 Você desligou a ducha.'
+        state.showerOn ? '🚿 Você tomou banho! O cheiro de suor saiu e seu odor não atrai mais a criatura.' : '🚿 Você desligou a ducha.'
       );
     };
     const showerInteractable = {
@@ -1897,7 +2076,8 @@
       x: -3.55, z: 2.67, interiorSide: -1, width: 1.62, bottomY: 0.3, topY: 2.05, isShower: true, pullSide: -1, initialOpen: true
     });
 
-    buildCeilingLamp('bath', -3.7, H - 0.18, 1.9, [0.78, 0.95, 0.88], 5.5, true);
+    buildCeilingLamp('bath', -3.7, H - 0.18, 1.9, [0.96, 0.97, 1.0], 5.5, true);
+    buildWallSwitch('sw_bath', 'Banheiro', ['bath'], { x: -2.01, y: 1.28, z: 1.15, axis: 'x', dir: -1 });
 
     // =========================================================================
     // 5. ESCRITÓRIO (OFFICE): x in [2.0, 6.4], z in [-4.8, -1.0]
@@ -1913,36 +2093,136 @@
 
     buildWindowWithCurtains({
       id: 'office-win', name: 'Cortina do Escritório', axis: 'x',
-      x: 6.45, z: -2.9, interiorSide: -1, width: 1.28, bottomY: 0.85, topY: 2.25, doubleCurtain: true
+      x: 6.45, z: -2.9, interiorSide: -1, width: 1.28, bottomY: 0.85, topY: 2.25, doubleCurtain: true, realExterior: true
     });
 
-    // Desk + Rotary Phone + Desk Lamp + Chair
-    box(5.1, 0.38, -2.9, 0.92, 0.76, 1.75, 'woodFurniture', { collide: true });
-    box(4.35, 0.25, -2.9, 0.48, 0.5, 0.48, 'fabricSofa', { collide: true }); // chair
-    box(5.0, 0.84, -2.4, 0.26, 0.16, 0.26, 'metal', {
-      color: [0.22, 0.24, 0.23],
-      interactable: {
-        getLabel: () => 'Telefone Fixo (Ligar / Ouvir Linha)',
-        onInteract: () => callbacks.onPhone && callbacks.onPhone()
+    // REALISTIC 3D EXECUTIVE OFFICE FURNITURE (Mahogany Desk w/ Sliding Battery Drawer, Swivel Leather Chair, CRT PC, Bookcase & 4 Green Alkaline Battery Packs!)
+    const deskRoot = engine.addNode({ pos: [5.15, 0, -2.9] });
+    // Sculpted desk pedestals, modesty back panel & chamfered mahogany tabletop
+    box(0, 0.76, 0, 0.98, 0.055, 1.88, 'woodFurniture', { color: [0.92, 0.78, 0.68], parent: deskRoot });
+    box(0, 0.795, 0, 0.72, 0.014, 0.46, 'metal', { color: [0.12, 0.13, 0.14], parent: deskRoot }); // Leather desk blotter pad
+    box(0.42, 0.42, 0, 0.04, 0.68, 1.72, 'woodDark', { parent: deskRoot }); // Rear modesty panel
+    box(-0.04, 0.37, -0.68, 0.84, 0.74, 0.48, 'woodDark', { parent: deskRoot }); // Left pedestal drawers
+    box(-0.04, 0.37,  0.68, 0.84, 0.74, 0.48, 'woodDark', { parent: deskRoot }); // Right pedestal housing
+    [-0.18, -0.52].forEach((dy, di) => {
+      box(-0.465, 0.40 + dy * -0.45, -0.68, 0.025, 0.24, 0.44, 'doorTrim', { color: [0.85, 0.72, 0.58], parent: deskRoot });
+      engine.addNode({ pos: [-0.49, 0.40 + dy * -0.45, -0.68], rot: [0, 0, Math.PI * 0.5], mesh: engine.cylinder(0.012, 0.012, 0.09, 10), tex: 'brassPolished' }, deskRoot);
+    });
+    engine.addCollider(4.62, 5.68, -3.86, -1.94, { minY: 0, maxY: 0.9, active: true });
+
+    // Interactive Sliding Battery Desk Drawer (right pedestal top drawer -> holds 4 pairs of Green Alkaline 100W Batteries!)
+    let officeBatDrawerOpen = false;
+    let officeBatPairsRemaining = 4;
+    const officeBatDrawerPivot = engine.addNode({ pos: [-0.04, 0.56, 0.68] }, deskRoot);
+    const batDrawerInteract = {
+      getLabel: () => officeBatDrawerOpen ? '🗄 Fechar Gaveta da Escrivaninha' : '🗄 Abrir Gaveta da Escrivaninha (Pilhas)',
+      onInteract: () => {
+        officeBatDrawerOpen = !officeBatDrawerOpen;
+        global.SoundEngine.playDoorCreak(officeBatDrawerOpen, 'wood');
+      }
+    };
+    box(-0.42, 0, 0, 0.025, 0.19, 0.44, 'doorTrim', { color: [0.88, 0.74, 0.60], parent: officeBatDrawerPivot, interactable: batDrawerInteract });
+    engine.addNode({ pos: [-0.45, 0.01, 0], rot: [Math.PI * 0.5, 0, 0], mesh: engine.cylinder(0.010, 0.010, 0.12, 10), tex: 'brassPolished', interactable: batDrawerInteract }, officeBatDrawerPivot);
+    box(0, -0.07, 0, 0.80, 0.03, 0.40, 'woodFurniture', { parent: officeBatDrawerPivot }); // Drawer floor tray
+    box(0, -0.01, -0.20, 0.80, 0.12, 0.025, 'woodDark', { parent: officeBatDrawerPivot });
+    box(0, -0.01,  0.20, 0.80, 0.12, 0.025, 'woodDark', { parent: officeBatDrawerPivot });
+
+    // 4 Realistic 3D Pairs (8 AA cells in 4 blister packs) of Green Alkaline Batteries (100W each pair!)
+    const officeBatteryPackNodes = [];
+    for (let bi = 0; bi < 4; bi++) {
+      const bx = -0.26 + (bi % 2) * 0.20;
+      const bz = bi < 2 ? -0.09 : 0.09;
+      const packRoot = engine.addNode({ pos: [bx, -0.025, bz] }, officeBatDrawerPivot);
+      const batInteract = {
+        getLabel: () => `🔋 Pegar Par de Pilhas Alcalinas Verdes (100W) — Restam ${officeBatPairsRemaining}`,
+        onInteract: () => {
+          if (!officeBatDrawerOpen || officeBatPairsRemaining <= 0) return;
+          if (callbacks.onTakeBattery && !callbacks.onTakeBattery('green')) return;
+          officeBatPairsRemaining--;
+          packRoot.visible = false;
+          packRoot.children.forEach((c) => { c.visible = false; });
+        }
+      };
+      [-0.018, 0.018].forEach((dz) => {
+        engine.addNode({ pos: [0, 0, dz], rot: [0, 0, Math.PI * 0.5], mesh: engine.cylinder(0.014, 0.014, 0.075, 12), tex: 'batteryGreen', interactable: batInteract }, packRoot);
+        engine.addNode({ pos: [0.040, 0, dz], rot: [0, 0, Math.PI * 0.5], mesh: engine.cylinder(0.006, 0.006, 0.008, 10), tex: 'brassPolished' }, packRoot);
+      });
+      box(0, -0.016, 0, 0.09, 0.008, 0.068, 'cardboard', { color: [0.85, 0.90, 0.82], parent: packRoot, interactable: batInteract });
+      officeBatteryPackNodes.push(packRoot);
+    }
+
+    // Ergonomic 3D Executive Swivel Leather Chair (x = 4.25, z = -2.9)
+    const oChair = engine.addNode({ pos: [4.25, 0, -2.9], rot: [0, 0.25, 0] });
+    engine.addNode({ pos: [0, 0.22, 0], mesh: engine.cylinder(0.028, 0.032, 0.42, 12), tex: 'chromePolished' }, oChair); // Piston
+    for (let li = 0; li < 5; li++) {
+      const ang = (li / 5) * Math.PI * 2;
+      box(Math.cos(ang) * 0.16, 0.04, Math.sin(ang) * 0.16, 0.30, 0.035, 0.04, 'chromePolished', { rot: [0, -ang, 0], parent: oChair });
+    }
+    box(0, 0.45, 0, 0.54, 0.09, 0.52, 'clothesFabric', { color: [0.16, 0.15, 0.15], parent: oChair }); // Seat
+    box(-0.24, 0.80, 0, 0.09, 0.64, 0.50, 'clothesFabric', { color: [0.18, 0.17, 0.17], rot: [0, 0, 0.12], parent: oChair }); // Backrest
+    [-0.25, 0.25].forEach((az) => box(-0.02, 0.64, az, 0.38, 0.04, 0.06, 'metal', { color: [0.14, 0.14, 0.14], parent: oChair }));
+    engine.addCollider(3.96, 4.56, -3.20, -2.60, { minY: 0, maxY: 1.0, active: true });
+
+    // Desk Props: Rotary Phone, Glowing CRT Computer Monitor + Keyboard + Mouse, Mug & Green Banker's Lamp!
+    const phoneRoot = engine.addNode({ pos: [5.02, 0.80, -2.25], rot: [0, -0.45, 0] });
+    const phoneInteract = {
+      getLabel: () => '📞 Telefone Fixo (Ligar / Ouvir Linha)',
+      onInteract: () => callbacks.onPhone && callbacks.onPhone()
+    };
+    box(0, 0.045, 0, 0.20, 0.09, 0.22, 'metal', { color: [0.18, 0.19, 0.20], parent: phoneRoot, interactable: phoneInteract });
+    box(0, 0.11, -0.02, 0.06, 0.05, 0.24, 'metal', { color: [0.14, 0.15, 0.16], parent: phoneRoot, interactable: phoneInteract });
+    engine.addNode({ pos: [0.02, 0.092, 0], rot: [0, 0, -0.35], mesh: engine.cylinder(0.042, 0.042, 0.015, 14), tex: 'whitePorcelain' }, phoneRoot);
+
+    // Office Desktop CRT PC + Keyboard + Coffee Mug
+    box(5.32, 0.99, -2.92, 0.38, 0.38, 0.44, 'whitePorcelain', { color: [0.74, 0.72, 0.66] }); // CRT Monitor casing
+    box(5.12, 1.01, -2.92, 0.02, 0.28, 0.36, 'tvAlert', { stretchUV: true, emissive: 0.48 }); // Screen
+    box(4.88, 0.80, -2.92, 0.16, 0.024, 0.42, 'whitePorcelain', { color: [0.76, 0.74, 0.68] }); // Keyboard
+    engine.addNode({ pos: [4.86, 0.84, -3.32], mesh: engine.cylinder(0.042, 0.038, 0.09, 14), tex: 'porcelainGloss', color: [0.78, 0.22, 0.20] });
+
+    // Classic Green Banker's Brass Desk Lamp
+    engine.addNode({ pos: [5.32, 0.80, -3.55], mesh: engine.cylinder(0.075, 0.085, 0.03, 14), tex: 'brassPolished' });
+    engine.addNode({ pos: [5.32, 0.98, -3.55], mesh: engine.cylinder(0.012, 0.014, 0.36, 10), tex: 'brassPolished' });
+    box(5.26, 1.16, -3.55, 0.18, 0.09, 0.26, 'clothesFabric', { color: [0.12, 0.54, 0.28], emissive: 0.35, rot: [0, 0, 0.22] });
+
+    // Tall Wooden Office Bookcase filled with Colored Hardcover Books & Folders (South Wall z = -1.16, x = 4.6)
+    const shelfRoot = engine.addNode({ pos: [4.6, 0, -1.16] });
+    box(0, 1.05, 0, 1.68, 2.10, 0.36, 'woodDark', { parent: shelfRoot });
+    [0.42, 0.92, 1.42, 1.92].forEach((sy, sIdx) => {
+      box(0, sy, -0.02, 1.56, 0.04, 0.32, 'woodFurniture', { parent: shelfRoot });
+      for (let bi = 0; bi < 7; bi++) {
+        const bCol = [[0.55, 0.18, 0.18], [0.18, 0.34, 0.52], [0.22, 0.45, 0.28], [0.68, 0.52, 0.22]][(bi + sIdx) % 4];
+        box(-0.60 + bi * 0.16, sy + 0.14, -0.04, 0.065, 0.24, 0.22, 'clothesFabric', { color: bCol, parent: shelfRoot });
       }
     });
-    // Desk lamp
-    box(5.2, 0.98, -3.45, 0.12, 0.42, 0.12, 'metal');
-    box(5.12, 1.18, -3.45, 0.24, 0.14, 0.24, 'lampGlow', { emissive: 0.65 });
+    engine.addCollider(3.74, 5.46, -1.36, -0.94, { minY: 0, maxY: 2.2, active: true });
+
+    // 3rd Type Flashlight (Lanterna Industrial Azul-Aço) on the Office Bookcase Shelf!
+    const officeFlashMount = engine.addNode({ pos: [5.10, 0.98, -1.24], rot: [0, 0.4, 0] });
+    let officeFlashPresent = true;
+    const officeFlashModel = build3DFlashlight(officeFlashMount, {
+      getLabel: () => '🔦 Pegar Lanterna Industrial (Tipo 3 - Longa Distância)',
+      onInteract: () => {
+        if (!officeFlashPresent) return;
+        if (callbacks.onTakeIndustrialFlashlight && !callbacks.onTakeIndustrialFlashlight()) return;
+        officeFlashPresent = false;
+        const hideTree = (n) => { n.visible = false; n.children.forEach(hideTree); };
+        hideTree(officeFlashModel.root);
+      }
+    });
 
     // Corkboard on North Wall
     box(4.1, 1.58, -4.78, 1.35, 0.92, 0.05, 'corkboard', {
       stretchUV: true,
       interactable: {
-        getLabel: () => 'Ler Quadro de Avisos (Sintomas HGP)',
+        getLabel: () => 'Ler Quadro de Avisos (Protocolo HGP)',
         onInteract: () => callbacks.onShowNote && callbacks.onShowNote(
-          'QUADRO DE AVISOS — PROTOCOLO DE TRIAGEM',
-          '1. Observe pelo olho mágico antes de destrancar.\n2. Verifique sinais de Visitante: olhos avermelhados, dentes perfeitos demais, sujeira sob as unhas.\n3. Se notar algo errado, NÃO deixe entrar — ou mantenha a espingarda da despensa por perto.'
+          'QUADRO DE AVISOS — HOSPITAL GERAL DE URGÊNCIA',
+          '1. A criatura odeia luz direta nos olhos — aponte a lanterna na cara dela se ela correr.\n2. Na sombra ela acelera muito. Sons altos e mais de 1 dia sem banho atraem o faro dela.\n3. Durma na cama ou no sofá durante o dia e explore à noite.'
         )
       }
     });
 
-    // Filing Cabinet
+    // Steel Filing Cabinet (North-East corner)
     box(5.9, 0.68, -4.35, 0.58, 1.36, 0.55, 'metal', { collide: true });
     const drawerMesh = engine.box(0.54, 0.28, 0.5, true);
     const drawerNode = engine.addNode({
@@ -1956,13 +2236,14 @@
           state.drawerOpen = !state.drawerOpen;
           global.SoundEngine.playDoorCreak(state.drawerOpen);
           callbacks.onSubtitle && callbacks.onSubtitle(
-            state.drawerOpen ? 'Pasta confidencial: “Relatório Pacujá — Caso Porte III”.' : 'Você fechou a gaveta.'
+            state.drawerOpen ? 'Pasta confidencial: “Relatório Pacujá — Evacuação 4º Andar HGP”.' : 'Você fechou a gaveta.'
           );
         }
       }
     });
 
     buildCeilingLamp('office', 4.2, H - 0.18, -2.9, [0.95, 0.88, 0.68], 6.5, true);
+    buildWallSwitch('sw_office', 'Escritório', ['office'], { x: 2.01, y: 1.28, z: -2.15, axis: 'x', dir: 1 });
 
     // =========================================================================
     // 6. COZINHA (KITCHEN): x in [2.0, 6.4], z in [-0.4, 3.0]
@@ -1978,7 +2259,7 @@
 
     buildWindowWithCurtains({
       id: 'kitchen-win', name: 'Cortina da Cozinha', axis: 'x',
-      x: 6.45, z: 1.65, interiorSide: -1, width: 1.18, bottomY: 0.95, topY: 2.25, pullSide: 1
+      x: 6.45, z: 1.65, interiorSide: -1, width: 1.18, bottomY: 0.95, topY: 2.25, pullSide: 1, realExterior: true
     });
 
     // 3D Deep Hollow Refrigerator (North-East corner, real depth + 3 shelves + 6 Potinhos!)
@@ -2084,13 +2365,161 @@
     box(0.055, 1.15, 0.40, 0.07, 0.06, 0.68, 'whitePorcelain', { color: [0.75, 0.88, 0.86], parent: fridgePivot });
     box(0.055, 0.65, 0.40, 0.07, 0.06, 0.68, 'whitePorcelain', { color: [0.75, 0.88, 0.86], parent: fridgePivot });
 
-    // Kitchen Counter + Stove + Kitchen Table & Chairs
-    box(5.88, 0.44, 2.15, 0.78, 0.88, 1.45, 'woodFurniture', { collide: true });
-    box(3.7, 0.38, 2.15, 1.15, 0.76, 0.9, 'woodDark', { collide: true });
-    box(3.15, 0.25, 2.15, 0.42, 0.5, 0.42, 'woodFurniture', { collide: true });
-    box(4.25, 0.25, 2.15, 0.42, 0.5, 0.42, 'woodFurniture', { collide: true });
+    // Realistic 3D Kitchen Counter + Hollow Stainless Steel Sink + Gooseneck Faucet + Animated Water (East wall x = 6.02, z = 2.15)
+    const kSinkRoot = engine.addNode({ pos: [6.02, 0, 2.15] });
+    // Lower cabinetry + doors + brushed brass knobs + recessed kickplate
+    box(-0.04, 0.04, 0, 0.66, 0.08, 1.44, 'woodDark', { parent: kSinkRoot });
+    box(0, 0.44, 0, 0.72, 0.74, 1.48, 'woodFurniture', { parent: kSinkRoot });
+    [-0.36, 0.36].forEach((dz) => {
+      box(-0.37, 0.44, dz, 0.02, 0.62, 0.64, 'doorTrim', { color: [0.88, 0.82, 0.74], parent: kSinkRoot });
+      engine.addNode({ pos: [-0.39, 0.56, dz * 0.45], rot: [0, 0, Math.PI * 0.5], mesh: engine.cylinder(0.012, 0.012, 0.025, 10), tex: 'brassPolished' }, kSinkRoot);
+    });
+    // Granite/Stone Countertop surrounding open recessed sink bowl (x: -0.28..+0.24, z: -0.34..+0.34)
+    box(0, 0.835, -0.54, 0.76, 0.055, 0.44, 'concrete', { color: [0.68, 0.72, 0.70], parent: kSinkRoot }); // South wing counter
+    box(0, 0.835,  0.54, 0.76, 0.055, 0.44, 'concrete', { color: [0.68, 0.72, 0.70], parent: kSinkRoot }); // North wing counter
+    box( 0.28, 0.835, 0, 0.20, 0.055, 0.64, 'concrete', { color: [0.68, 0.72, 0.70], parent: kSinkRoot }); // Rear deck behind sink
+    box(-0.29, 0.835, 0, 0.18, 0.055, 0.64, 'concrete', { color: [0.68, 0.72, 0.70], parent: kSinkRoot }); // Front rim
+    // Hollow Stainless Steel Sink Basin walls & drain strainer
+    box(0, 0.66, 0, 0.44, 0.025, 0.66, 'chromePolished', { color: [0.76, 0.80, 0.82], parent: kSinkRoot }); // Basin floor
+    box(-0.21, 0.75, 0, 0.02, 0.17, 0.66, 'chromePolished', { color: [0.72, 0.76, 0.78], parent: kSinkRoot }); // Front inner wall
+    box( 0.21, 0.75, 0, 0.02, 0.17, 0.66, 'chromePolished', { color: [0.72, 0.76, 0.78], parent: kSinkRoot }); // Back inner wall
+    box(0, 0.75, -0.32, 0.44, 0.17, 0.02, 'chromePolished', { color: [0.72, 0.76, 0.78], parent: kSinkRoot });
+    box(0, 0.75,  0.32, 0.44, 0.17, 0.02, 'chromePolished', { color: [0.72, 0.76, 0.78], parent: kSinkRoot });
+    engine.addNode({ pos: [0, 0.675, 0], mesh: engine.cylinder(0.036, 0.036, 0.008, 14), tex: 'metal', color: [0.18, 0.20, 0.22] }, kSinkRoot); // Drain
+    // High-Arc Chrome Gooseneck Faucet + Twin Mixer Handles + Soap Dispenser + Dish Rack!
+    const kSinkInteract = {
+      getLabel: () => state.kitchenSinkOn ? '🚰 Fechar Torneira da Cozinha' : '🚰 Abrir Torneira da Pia (Cozinha)',
+      onInteract: () => {
+        state.kitchenSinkOn = !state.kitchenSinkOn;
+        global.SoundEngine.setSinkWater(state.kitchenSinkOn);
+        global.SoundEngine.playSwitchClick();
+        callbacks.onSubtitle && callbacks.onSubtitle(state.kitchenSinkOn ? 'A água corre na pia da cozinha.' : 'Você fechou a torneira da cozinha.');
+      }
+    };
+    engine.addNode({ pos: [0.25, 0.94, 0], mesh: engine.cylinder(0.016, 0.022, 0.16, 12), tex: 'chromePolished', interactable: kSinkInteract }, kSinkRoot);
+    engine.addNode({ pos: [0.16, 1.03, 0], rot: [0, 0, Math.PI * 0.42], mesh: engine.cylinder(0.012, 0.014, 0.22, 12), tex: 'chromePolished', interactable: kSinkInteract }, kSinkRoot);
+    engine.addNode({ pos: [0.06, 0.99, 0], mesh: engine.cylinder(0.015, 0.011, 0.06, 12), tex: 'chromePolished', interactable: kSinkInteract }, kSinkRoot);
+    [-0.12, 0.12].forEach((hz) => {
+      engine.addNode({ pos: [0.25, 0.88, hz], mesh: engine.cylinder(0.018, 0.020, 0.04, 10), tex: 'chromePolished', interactable: kSinkInteract }, kSinkRoot);
+    });
+    engine.addNode({ pos: [0.26, 0.91, -0.46], mesh: engine.cylinder(0.032, 0.034, 0.14, 12), tex: 'whitePorcelain', color: [0.42, 0.72, 0.65] }, kSinkRoot); // Soap bottle
+    const kitchenStream = engine.addNode({
+      pos: [0.06, 0.82, 0],
+      mesh: engine.cylinder(0.008, 0.012, 0.30, 10),
+      tex: 'waterTex',
+      color: [0.85, 0.96, 1.0],
+      emissive: 0.22,
+      visible: false
+    }, kSinkRoot);
+    engine.addCollider(5.64, 6.42, 1.40, 2.90, { minY: 0, maxY: 1.0, active: true });
 
-    buildCeilingLamp('kitchen', 4.2, H - 0.18, 1.3, [0.85, 0.96, 0.86], 6.5, true);
+    // Home-Style Residential Oak Storage Chest ('Baú de Casa') moved AWAY from fridge to x = 2.68, z = 0.05!
+    // Silent open/close toggle ONLY (no popup/message spam!), plus physical 3D items inside to grab/store!
+    const chestRoot = engine.addNode({ pos: [2.68, 0, 0.05] });
+    const chestToggleInteract = {
+      getLabel: () => state.chestOpen ? '📦 Fechar Baú' : '📦 Abrir Baú',
+      onInteract: () => {
+        state.chestOpen = !state.chestOpen;
+        global.SoundEngine.playDoorCreak(state.chestOpen, 'wood');
+      }
+    };
+    const chestTrayInteract = {
+      getLabel: () => '📦 Guardar Item da Mochila no Baú',
+      onInteract: () => {
+        if (!state.chestOpen) {
+          state.chestOpen = true;
+          global.SoundEngine.playDoorCreak(true, 'wood');
+          return;
+        }
+        callbacks.onDepositChestItem && callbacks.onDepositChestItem();
+      }
+    };
+    box(0, 0.04, 0, 0.88, 0.08, 0.48, 'woodDark', { parent: chestRoot });
+    box(0, 0.10, 0, 0.84, 0.04, 0.44, 'woodFurniture', { parent: chestRoot, interactable: chestTrayInteract }); // Click floor inside to store item
+    box(0, 0.27, -0.22, 0.90, 0.36, 0.04, 'chestOak', { stretchUV: true, parent: chestRoot, interactable: chestToggleInteract });
+    box(0, 0.27,  0.22, 0.90, 0.36, 0.04, 'chestOak', { stretchUV: true, parent: chestRoot, interactable: chestToggleInteract });
+    box(-0.43, 0.27, 0, 0.04, 0.36, 0.48, 'chestOak', { stretchUV: true, parent: chestRoot, interactable: chestToggleInteract });
+    box( 0.43, 0.27, 0, 0.04, 0.36, 0.48, 'chestOak', { stretchUV: true, parent: chestRoot, interactable: chestToggleInteract });
+    const chestLidPivot = engine.addNode({ pos: [0, 0.45, -0.23] }, chestRoot);
+    box(0, 0.03, 0.23, 0.94, 0.055, 0.52, 'chestOak', { stretchUV: true, parent: chestLidPivot, interactable: chestToggleInteract });
+    box(0, 0.062, 0.23, 0.84, 0.015, 0.42, 'woodDark', { parent: chestLidPivot });
+    box(0, 0.005, 0.485, 0.08, 0.06, 0.02, 'brassPolished', { parent: chestLidPivot });
+    box(0, 0.36, 0.245, 0.10, 0.06, 0.02, 'brassPolished', { parent: chestRoot });
+    [-0.455, 0.455].forEach((hx) => {
+      box(hx, 0.30, 0, 0.02, 0.04, 0.14, 'brassPolished', { parent: chestRoot });
+    });
+    // 2 Flashlights inside the Chest ('Lanterna Tática' + 'Lanterna Militar Compacta') + Stored Potinhos & Key!
+    const chestFlashMount = engine.addNode({ pos: [-0.22, 0.155, -0.05], rot: [0, 0.42, 0] }, chestRoot);
+    const chestFlashModel = build3DFlashlight(chestFlashMount, {
+      getLabel: () => '🔦 Pegar Lanterna Tática 3D do Baú (Tipo 1)',
+      onInteract: () => state.chestOpen && callbacks.onTakeFlashlightFromChest && callbacks.onTakeFlashlightFromChest(1)
+    });
+    const chestFlash2Mount = engine.addNode({ pos: [-0.22, 0.155, 0.11], rot: [0, -0.32, 0], scale: [0.85, 0.85, 0.85] }, chestRoot);
+    const chestFlash2Model = build3DFlashlight(chestFlash2Mount, {
+      getLabel: () => '🔦 Pegar Lanterna Militar Compacta do Baú (Tipo 2)',
+      onInteract: () => state.chestOpen && callbacks.onTakeFlashlightFromChest && callbacks.onTakeFlashlightFromChest(2)
+    });
+    const chestPotinhoGroup = [];
+    for (let pi = 0; pi < 3; pi++) {
+      const pNode = engine.addNode({
+        pos: [0.06 + pi * 0.11, 0.16, 0.04],
+        mesh: potinhoAsset ? potinhoAsset.mesh : engine.cylinder(0.038, 0.034, 0.075, 12),
+        tex: potinhoAsset ? potinhoAsset.tex : 'potinhoLabel',
+        visible: false,
+        interactable: {
+          getLabel: () => '🥣 Pegar Potinho do Baú',
+          onInteract: () => state.chestOpen && callbacks.onTakePotinhoFromChest && callbacks.onTakePotinhoFromChest()
+        }
+      }, chestRoot);
+      chestPotinhoGroup.push(pNode);
+    }
+    const chestKeyNode = box(0.24, 0.14, -0.08, 0.08, 0.02, 0.14, 'brassPolished', {
+      parent: chestRoot,
+      visible: false,
+      interactable: {
+        getLabel: () => '🔑 Pegar Chave do Portão do Baú',
+        onInteract: () => state.chestOpen && callbacks.onTakeKeyFromChest && callbacks.onTakeKeyFromChest()
+      }
+    });
+    engine.addCollider(2.18, 3.18, -0.24, 0.34, { minY: 0, maxY: 0.7, active: true });
+
+    // Realistic 3D Kitchen Dining Table & Detailed Chairs (x = 3.65, z = 2.15)
+    const tblRoot = engine.addNode({ pos: [3.65, 0, 2.15] });
+    box(0, 0.755, 0, 1.24, 0.046, 0.86, 'woodFurniture', { parent: tblRoot });
+    box(0, 0.780, 0, 1.18, 0.014, 0.80, 'doorTrim', { color: [0.95, 0.86, 0.76], parent: tblRoot });
+    box(0, 0.70,  0.37, 1.08, 0.07, 0.03, 'woodDark', { parent: tblRoot });
+    box(0, 0.70, -0.37, 1.08, 0.07, 0.03, 'woodDark', { parent: tblRoot });
+    box(-0.54, 0.70, 0, 0.03, 0.07, 0.74, 'woodDark', { parent: tblRoot });
+    box( 0.54, 0.70, 0, 0.03, 0.07, 0.74, 'woodDark', { parent: tblRoot });
+    [[-0.53, -0.35], [0.53, -0.35], [-0.53, 0.35], [0.53, 0.35]].forEach(([lx, lz]) => {
+      engine.addNode({ pos: [lx, 0.37, lz], mesh: engine.cylinder(0.036, 0.022, 0.74, 12), tex: 'woodDark' }, tblRoot);
+    });
+    box(0, 0.790, 0, 0.32, 0.008, 0.84, 'bedSheet', { color: [0.88, 0.84, 0.76], parent: tblRoot });
+    engine.addNode({ pos: [0, 0.802, -0.08], mesh: engine.cylinder(0.11, 0.08, 0.024, 16), tex: 'porcelainGloss' }, tblRoot);
+    engine.addNode({ pos: [0.28, 0.83, 0.14], mesh: engine.cylinder(0.042, 0.036, 0.085, 14), tex: 'porcelainGloss', color: [0.88, 0.76, 0.62] }, tblRoot);
+    engine.addCollider(3.00, 4.30, 1.70, 2.60, { minY: 0, maxY: 0.9, active: true });
+
+    [
+      { x: 2.95, z: 2.15, ry: Math.PI * 0.5 },
+      { x: 4.35, z: 2.15, ry: -Math.PI * 0.5 }
+    ].forEach((ch) => {
+      const cr = engine.addNode({ pos: [ch.x, 0, ch.z], rot: [0, ch.ry, 0] });
+      box(0, 0.45, 0, 0.44, 0.045, 0.44, 'woodFurniture', { parent: cr });
+      box(0, 0.48, 0, 0.38, 0.030, 0.38, 'fabricSofa', { color: [0.52, 0.42, 0.34], parent: cr });
+      [[-0.18, -0.18], [0.18, -0.18], [-0.18, 0.18], [0.18, 0.18]].forEach(([lx, lz]) => {
+        engine.addNode({ pos: [lx, 0.22, lz], mesh: engine.cylinder(0.020, 0.014, 0.44, 10), tex: 'woodDark' }, cr);
+      });
+      box(-0.18, 0.72, -0.18, 0.038, 0.50, 0.038, 'woodDark', { parent: cr });
+      box( 0.18, 0.72, -0.18, 0.038, 0.50, 0.038, 'woodDark', { parent: cr });
+      box(0, 0.95, -0.18, 0.42, 0.06, 0.04, 'woodFurniture', { parent: cr });
+      [-0.08, 0, 0.08].forEach((sx) => {
+        box(sx, 0.70, -0.18, 0.035, 0.42, 0.022, 'woodFurniture', { parent: cr });
+      });
+      engine.addCollider(ch.x - 0.24, ch.x + 0.24, ch.z - 0.24, ch.z + 0.24, { minY: 0, maxY: 1.0, active: true });
+    });
+
+    buildCeilingLamp('kitchen', 4.2, H - 0.18, 1.3, [1.0, 0.95, 0.86], 6.5, true);
+    buildWallSwitch('sw_kitchen', 'Cozinha', ['kitchen'], { x: 2.01, y: 1.28, z: 2.05, axis: 'x', dir: 1 });
 
     // =========================================================================
     // 7. DESPENSA (STORAGE ROOM): x in [2.0, 5.0], z in [3.5, 6.0]
@@ -2120,6 +2549,7 @@
     });
 
     buildCeilingLamp('storage', 3.5, H - 0.18, 4.75, [0.9, 0.8, 0.55], 5.0, true);
+    buildWallSwitch('sw_storage', 'Despensa', ['storage'], { x: 2.01, y: 1.28, z: 3.65, axis: 'x', dir: 1 });
 
     // =========================================================================
     // 8. PORÃO (BASEMENT): x in [-2.6, 2.6], z in [-2.4, 2.6], yFloor = -3.2
@@ -2152,11 +2582,67 @@
       }
     });
 
-    // Basement Props: Boiler, Crates
+    // Basement Props: Boiler, Crates & 3D Wooden Storage Shelves with 12 Water Bottles + Food Storage!
     box(-1.95, BY + 0.9, -1.7, 0.9, 1.8, 0.9, 'metal', { collide: true });
     box( 1.85, BY + 0.4,  1.8, 0.8, 0.8, 0.8, 'cardboard', { collide: true });
-    box( 1.85, BY + 0.35, -1.6, 0.7, 0.7, 0.7, 'cardboard', { collide: true });
-    buildCeilingLamp('basement', 0, BY + BH - 0.25, -0.5, [0.85, 0.95, 0.65], 6.5, true);
+
+    // Multi-tier Basement Storage Shelving Unit (East Wall x = 2.05, z in [-1.6 .. 0.6])
+    const bShelfRoot = engine.addNode({ pos: [2.05, BY, -0.5] });
+    [[-0.28, -1.0], [0.28, -1.0], [-0.28, 1.0], [0.28, 1.0]].forEach(([px, pz]) => {
+      box(px, 1.02, pz, 0.06, 2.04, 0.06, 'woodDark', { parent: bShelfRoot });
+    });
+    [0.35, 0.98, 1.62].forEach((sy) => {
+      box(0, sy, 0, 0.56, 0.04, 2.04, 'woodFurniture', { parent: bShelfRoot });
+    });
+    engine.addCollider(1.72, 2.38, -1.56, 0.56, { minY: BY, maxY: BY + 2.2, active: true });
+
+    // 12 Realistic 3D Water Bottles ('Garrafa de Água 3D') arranged cleanly across upper & middle shelves!
+    const waterBottleBodyMesh = engine.lathe([
+      [0.036, 0.00], [0.040, 0.02], [0.040, 0.14], [0.022, 0.19], [0.015, 0.22], [0.015, 0.24]
+    ], 14);
+    const basementWaterBottles = [];
+    for (let wi = 0; wi < 12; wi++) {
+      const shelfY = wi < 6 ? 1.645 : 1.005;
+      const wz = -0.78 + (wi % 6) * 0.30;
+      const wx = wi % 2 === 0 ? -0.09 : 0.11;
+      const wNode = engine.addNode({ pos: [wx, shelfY, wz] }, bShelfRoot);
+      const waterInteract = {
+        getLabel: () => '💧 Pegar Garrafa de Água (Hidratação)',
+        onInteract: () => {
+          if (!wNode.visible) return;
+          if (callbacks.onTakeWaterBottle && !callbacks.onTakeWaterBottle()) return;
+          wNode.visible = false;
+          wNode.children.forEach((c) => { c.visible = false; });
+        }
+      };
+      engine.addNode({ pos: [0, 0, 0], mesh: waterBottleBodyMesh, tex: 'waterBottleTex', color: [0.88, 0.96, 1.0], interactable: waterInteract }, wNode);
+      engine.addNode({ pos: [0, 0.238, 0], mesh: engine.cylinder(0.017, 0.017, 0.022, 12), tex: 'batteryBlue', interactable: waterInteract }, wNode);
+      basementWaterBottles.push(wNode);
+    }
+
+    // Lower Basement Food Storage Shelf (store & pick found foods / potinhos!)
+    const basementFoodSlots = [];
+    const bFoodTrayInteract = {
+      getLabel: () => '🥪 Guardar / Gerenciar Comida na Prateleira do Porão',
+      onInteract: () => callbacks.onBasementFoodInteract && callbacks.onBasementFoodInteract(-1)
+    };
+    box(0, 0.375, 0, 0.50, 0.02, 1.94, 'doorTrim', { color: [0.68, 0.58, 0.48], parent: bShelfRoot, interactable: bFoodTrayInteract });
+    for (let fi = 0; fi < 6; fi++) {
+      const fNode = engine.addNode({
+        pos: [0, 0.41, -0.75 + fi * 0.30],
+        mesh: potinhoAsset ? potinhoAsset.mesh : engine.cylinder(0.042, 0.038, 0.09, 12),
+        tex: potinhoAsset ? potinhoAsset.tex : 'potinhoLabel',
+        visible: false,
+        interactable: {
+          getLabel: () => '🍽 Pegar Comida Guardada da Prateleira do Porão',
+          onInteract: () => callbacks.onBasementFoodInteract && callbacks.onBasementFoodInteract(fi)
+        }
+      }, bShelfRoot);
+      basementFoodSlots.push(fNode);
+    }
+
+    buildCeilingLamp('basement', 0, BY + BH - 0.25, -0.5, [0.98, 0.92, 0.78], 6.5, true);
+    buildWallSwitch('sw_basement', 'Porão', ['basement'], { x: 0.72, y: BY + 1.28, z: -2.39, axis: 'z', dir: 1 });
 
     // =========================================================================
     // Animation updater (doors, curtains, rug, trapdoor, fridge, drawer)
@@ -2239,9 +2725,18 @@
         state.lockBolt.pos[0] += (boltTarget - state.lockBolt.pos[0]) * Math.min(1, dt * 14);
       }
 
-      // Fridge, Double Wardrobe Doors, Nightstand Drawer & Office Drawer (silky damped motion)
+      // Fridge, Kitchen Chest Lid, Double Wardrobe Doors, Nightstand Drawer & Office Drawer (silky damped motion)
       const fTarget = state.fridgeOpen ? -1.55 : 0;
       fridgePivot.rot[1] += (fTarget - fridgePivot.rot[1]) * Math.min(1, dt * 9);
+      const chestTarget = state.chestOpen ? -1.28 : 0;
+      chestLidPivot.rot[0] += (chestTarget - chestLidPivot.rot[0]) * Math.min(1, dt * 8.5);
+      for (let si = 0; si < state.switches.length; si++) {
+        const sw = state.switches[si];
+        const isOn = sw.lightIds.some((lid) => state.lights[lid] && state.lights[lid].on);
+        const targetAng = isOn ? -0.26 : 0.26;
+        sw.lever.rot[0] += (targetAng - sw.lever.rot[0]) * Math.min(1, dt * 16);
+        sw.pilotLed.emissive = (!isOn && state.powerOn) ? 0.55 : 0.0;
+      }
       const wTargetL = state.wardrobeOpen ? -1.52 : 0;
       const wTargetR = state.wardrobeOpen ?  1.52 : 0;
       wardLeftPivot.rot[1]  += (wTargetL - wardLeftPivot.rot[1])  * Math.min(1, dt * 7.5);
@@ -2250,6 +2745,9 @@
       nsDrawerNode.pos[2] += (nsTargetZ - nsDrawerNode.pos[2]) * Math.min(1, dt * 10);
       const dTargetZ = state.drawerOpen ? -3.95 : -4.3;
       drawerNode.pos[2] += (dTargetZ - drawerNode.pos[2]) * Math.min(1, dt * 10);
+      const obTargetX = officeBatDrawerOpen ? -0.42 : -0.04;
+      officeBatDrawerPivot.pos[0] += (obTargetX - officeBatDrawerPivot.pos[0]) * Math.min(1, dt * 10);
+      trapHolePortal.visible = !!state.trapdoorOpen;
 
       // Fluid Spring-Damper Pendulum Physics for the 6 Hanging Clothes inside the Wardrobe!
       const cDt = Math.min(0.035, dt);
@@ -2410,6 +2908,15 @@
         if (sinkWater.pos[1] < 0.866) sinkWater.visible = false;
       }
 
+      // Kitchen Faucet Water Animation
+      kitchenStream.visible = state.kitchenSinkOn;
+      if (state.kitchenSinkOn) {
+        kitchenStream.rot[1] += dt * 8.5;
+        const kp = 0.92 + 0.10 * Math.sin(timeAcc * 32);
+        kitchenStream.scale[0] = kp;
+        kitchenStream.scale[2] = kp;
+      }
+
       // Subtle CRT TV flicker (only when house power is ON!)
       if (state.tvOn && state.powerOn) {
         state.tvLight.range = 4.6 + Math.sin(timeAcc * 22) * 0.22;
@@ -2443,7 +2950,52 @@
       }
     }
 
-    return { state, update, setPowerEnabled, setCharacterPreset };
+    function setChestFlashlightVisible(v, slot = 1) {
+      if (slot === 2) {
+        const setV2 = (node) => { node.visible = !!v; node.children.forEach(setV2); };
+        setV2(chestFlash2Model.root);
+        return;
+      }
+      state.flashlightInChest = !!v;
+      const setV = (node) => { node.visible = !!v; node.children.forEach(setV); };
+      setV(chestFlashModel.root);
+    }
+
+    function syncChestVisuals(storage) {
+      if (!storage) return;
+      setChestFlashlightVisible(storage.flashlight !== false, 1);
+      setChestFlashlightVisible(storage.flashlight2 !== false, 2);
+      for (let i = 0; i < chestPotinhoGroup.length; i++) {
+        chestPotinhoGroup[i].visible = i < (storage.potinhos || 0);
+      }
+      chestKeyNode.visible = !!storage.gateKey;
+    }
+
+    function syncBasementFoodVisuals(count) {
+      for (let i = 0; i < basementFoodSlots.length; i++) {
+        basementFoodSlots[i].visible = i < (count || 0);
+      }
+    }
+
+    function closeAllCurtains() {
+      for (const c of state.curtains) {
+        if (!c.isShower && !c.closed) {
+          c.closed = true;
+          c.target = 0;
+        }
+      }
+    }
+
+    return {
+      state,
+      update,
+      setPowerEnabled,
+      setCharacterPreset,
+      setChestFlashlightVisible,
+      syncChestVisuals,
+      syncBasementFoodVisuals,
+      closeAllCurtains
+    };
   }
 
   global.HouseBuilder = { buildHouse };

@@ -822,7 +822,7 @@
       ctx.fillText('FECHEM AS CORTINAS.', 40, 162);
       ctx.fillStyle = '#38a872';
       ctx.font = '11px monospace';
-      ctx.fillText('HGP PACUJA - CANAL 03', 48, 212);
+      ctx.fillText('HGP URGENCIA - CANAL 03', 38, 212);
       // scanlines
       ctx.fillStyle = 'rgba(0,0,0,0.32)';
       for (let y = 0; y < h; y += 4) ctx.fillRect(0, y, w, 2);
@@ -1145,17 +1145,19 @@
     }), false);
 
     upload('hgpSign', makeCanvas(512, 256, (ctx, w, h) => {
-      ctx.fillStyle = '#121c17';
+      ctx.fillStyle = '#18201d';
       ctx.fillRect(0, 0, w, h);
-      // Glowing Green Hospital Cross
-      ctx.fillStyle = '#38eb94';
+      // Natural Hospital Green Cross
+      ctx.fillStyle = '#2ea866';
       ctx.fillRect(110, 32, 28, 78);
       ctx.fillRect(85, 57, 78, 28);
-      // HGP Text
+      // Clean white/off-white Hospital Text
+      ctx.fillStyle = '#e8efeb';
       ctx.font = 'bold 84px sans-serif';
       ctx.fillText('HGP', 184, 100);
-      ctx.font = 'bold 25px sans-serif';
-      ctx.fillText('HOSPITAL GERAL DE PACUJA', 82, 152);
+      ctx.font = 'bold 24px sans-serif';
+      ctx.fillText('HOSPITAL GERAL DE URGENCIA', 64, 152);
+      ctx.fillStyle = '#b4d6c4';
       ctx.font = 'bold 23px sans-serif';
       ctx.fillText('PORTE III', 198, 186);
       addNoise(ctx, w, h, 14);
@@ -1171,10 +1173,11 @@
       addNoise(ctx, w, h, 28);
     }), true);
 
+    // Natural warm tungsten indoor lit window glass (no neon green!)
     upload('windowGlowGreen', makeCanvas(64, 64, (ctx, w, h) => {
-      ctx.fillStyle = '#59f2aa';
+      ctx.fillStyle = '#ded1ad';
       ctx.fillRect(4, 4, w - 8, h - 8);
-      ctx.strokeStyle = '#0b1811';
+      ctx.strokeStyle = '#221c18';
       ctx.lineWidth = 4;
       ctx.strokeRect(2, 2, w - 4, h - 4);
       ctx.beginPath();
@@ -1184,16 +1187,16 @@
     }), false);
 
     upload('warningSign', makeCanvas(128, 128, (ctx, w, h) => {
-      ctx.fillStyle = '#485242';
+      ctx.fillStyle = '#6d5e34';
       ctx.fillRect(0, 0, w, h);
-      ctx.strokeStyle = '#92b84a';
+      ctx.strokeStyle = '#c4a63a';
       ctx.lineWidth = 6;
       ctx.strokeRect(6, 6, w - 12, h - 12);
-      ctx.fillStyle = '#b4e890';
+      ctx.fillStyle = '#efe3ba';
       ctx.font = 'bold 14px monospace';
       ctx.fillText('INTERDITADO', 16, 40);
       ctx.font = '11px monospace';
-      ctx.fillText('HGP PACUJA', 24, 66);
+      ctx.fillText('HGP URGENCIA', 18, 66);
       ctx.fillText('PORTE III', 28, 86);
       addNoise(ctx, w, h, 18);
     }), false);
@@ -1562,6 +1565,271 @@
       for (let x = 0; x < w; x += 3) ctx.fillRect(x, 0, 1, h);
       addNoise(ctx, w, h, 8);
     }), true);
+
+    // 30. Realistic Stamped Metal Jerrycan Body & Hazard Label
+    upload('jerrycanBody', makeCanvas(256, 256, (ctx, w, h) => {
+      const g = ctx.createLinearGradient(0, 0, w, h);
+      g.addColorStop(0.0, '#c8261e');
+      g.addColorStop(0.45, '#a61812');
+      g.addColorStop(1.0, '#720d09');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, w, h);
+
+      // Welded perimeter seam border
+      ctx.strokeStyle = 'rgba(35, 4, 4, 0.72)';
+      ctx.lineWidth = 10;
+      ctx.strokeRect(8, 8, w - 16, h - 16);
+      ctx.strokeStyle = 'rgba(255, 130, 110, 0.25)';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(14, 14, w - 28, h - 28);
+
+      // Stamped X-groove reinforcement on Jerrycan sides
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = 'rgba(38, 5, 5, 0.75)';
+      ctx.lineWidth = 18;
+      ctx.beginPath();
+      ctx.moveTo(42, 46); ctx.lineTo(w - 42, h - 46);
+      ctx.moveTo(w - 42, 46); ctx.lineTo(42, h - 46);
+      ctx.stroke();
+
+      ctx.strokeStyle = 'rgba(255, 120, 95, 0.42)';
+      ctx.lineWidth = 8;
+      ctx.beginPath();
+      ctx.moveTo(40, 44); ctx.lineTo(w - 44, h - 48);
+      ctx.moveTo(w - 44, 44); ctx.lineTo(40, h - 48);
+      ctx.stroke();
+
+      // Center embossed oval
+      ctx.fillStyle = '#8b1410';
+      ctx.beginPath();
+      ctx.ellipse(w / 2, h / 2, 24, 30, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255, 125, 100, 0.38)';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+
+      // Weathering scuffs & dark grime near bottom
+      const bot = ctx.createLinearGradient(0, h * 0.72, 0, h);
+      bot.addColorStop(0, 'rgba(0,0,0,0)');
+      bot.addColorStop(1, 'rgba(14, 8, 6, 0.52)');
+      ctx.fillStyle = bot;
+      ctx.fillRect(0, 0, w, h);
+      addNoise(ctx, w, h, 14);
+    }), false);
+
+    upload('jerrycanLabel', makeCanvas(128, 128, (ctx, w, h) => {
+      ctx.fillStyle = '#d9b226';
+      ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = '#141414';
+      ctx.lineWidth = 7;
+      ctx.strokeRect(5, 5, w - 10, h - 10);
+      // Flame icon
+      ctx.fillStyle = '#c42218';
+      ctx.beginPath();
+      ctx.moveTo(w / 2, 16);
+      ctx.quadraticCurveTo(w / 2 + 20, 42, w / 2 + 12, 60);
+      ctx.quadraticCurveTo(w / 2, 70, w / 2 - 12, 60);
+      ctx.quadraticCurveTo(w / 2 - 20, 42, w / 2, 16);
+      ctx.fill();
+      ctx.fillStyle = '#121212';
+      ctx.font = 'bold 16px monospace';
+      ctx.fillText('GASOLINA', 19, 86);
+      ctx.font = 'bold 13px monospace';
+      ctx.fillText('20 LITROS', 23, 106);
+      addNoise(ctx, w, h, 10);
+    }), false);
+
+    // 27. Gnarled Tropical Tree Bark Texture (for 3D realistic trees)
+    upload('treeBark', makeCanvas(256, 256, (ctx, w, h) => {
+      ctx.fillStyle = '#382a1e';
+      ctx.fillRect(0, 0, w, h);
+      for (let i = 0; i < 64; i++) {
+        const x = (i * 19) % w;
+        const bw = 3 + (i % 6);
+        ctx.fillStyle = (i % 3 === 0) ? '#221810' : ((i % 2 === 0) ? '#4b3828' : '#2e2217');
+        ctx.fillRect(x, 0, bw, h);
+      }
+      for (let k = 0; k < 42; k++) {
+        const fx = (k * 37) % w;
+        const fy = (k * 59) % h;
+        ctx.strokeStyle = 'rgba(18, 12, 8, 0.72)';
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.moveTo(fx, fy);
+        ctx.bezierCurveTo(fx + 5, fy + 24, fx - 6, fy + 48, fx + 2, fy + 74);
+        ctx.stroke();
+      }
+      // Subtle moss flecks on bark
+      ctx.fillStyle = 'rgba(46, 76, 36, 0.35)';
+      for (let m = 0; m < 18; m++) {
+        ctx.beginPath();
+        ctx.ellipse((m * 47) % w, (m * 73) % h, 8 + (m % 9), 14 + (m % 12), 0.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      addNoise(ctx, w, h, 16);
+    }), true);
+
+    // 28. Organic Layered Foliage Leaf Canopy Texture (for 3D trees & sculpted bushes)
+    upload('foliageLeaf', makeCanvas(256, 256, (ctx, w, h) => {
+      ctx.fillStyle = '#183418';
+      ctx.fillRect(0, 0, w, h);
+      const shades = ['#122913', '#1f441d', '#2b5824', '#386b2d', '#16351a'];
+      for (let i = 0; i < 240; i++) {
+        const lx = (Math.sin(i * 12.9898) * 43758.5453 % 1 + 1) % 1 * w;
+        const ly = (Math.cos(i * 78.233) * 19341.123 % 1 + 1) % 1 * h;
+        const ang = (i * 0.7) % (Math.PI * 2);
+        ctx.fillStyle = shades[i % shades.length];
+        ctx.beginPath();
+        ctx.ellipse(lx, ly, 11 + (i % 8), 6 + (i % 5), ang, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      addNoise(ctx, w, h, 12);
+    }), true);
+
+    // 29. Tall Wild Grass & Weed Fronds Texture (for sculpted 3D mato clumps)
+    upload('matoBlades', makeCanvas(256, 256, (ctx, w, h) => {
+      const grad = ctx.createLinearGradient(0, h, 0, 0);
+      grad.addColorStop(0, '#13220f');
+      grad.addColorStop(0.45, '#26481c');
+      grad.addColorStop(1, '#446d2c');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, w, h);
+      for (let i = 0; i < 95; i++) {
+        const gx = (i / 95) * w;
+        const lean = ((i % 7) - 3) * 5;
+        ctx.strokeStyle = (i % 3 === 0) ? '#537c34' : ((i % 2 === 0) ? '#2b501f' : '#1b3514');
+        ctx.lineWidth = 2.5 + (i % 3);
+        ctx.beginPath();
+        ctx.moveTo(gx, h);
+        ctx.quadraticCurveTo(gx + lean * 0.5, h * 0.5, gx + lean, 6 + (i % 34));
+        ctx.stroke();
+      }
+      addNoise(ctx, w, h, 10);
+    }), false);
+
+    // 30. Weathered Exposed Red Clay Brick Masonry (Guarita "só no tijolo" & gate piers)
+    upload('redBrick', makeCanvas(256, 256, (ctx, w, h) => {
+      ctx.fillStyle = '#4f4a44'; // Gray mortar base
+      ctx.fillRect(0, 0, w, h);
+      const rows = 8, cols = 4;
+      const bw = w / cols, bh = h / rows;
+      const shades = ['#7a3425', '#883c2b', '#6d2d20', '#924432', '#64291d'];
+      for (let r = 0; r < rows; r++) {
+        const off = (r % 2 === 1) ? bw * 0.5 : 0;
+        for (let c = -1; c <= cols; c++) {
+          const x = c * bw + off + 3;
+          const y = r * bh + 3;
+          ctx.fillStyle = shades[(r * 5 + c + 4) % shades.length];
+          ctx.fillRect(x, y, bw - 6, bh - 5);
+          ctx.fillStyle = 'rgba(255, 190, 150, 0.12)';
+          ctx.fillRect(x, y, bw - 6, 3);
+        }
+      }
+      addNoise(ctx, w, h, 20);
+    }), true);
+
+    // 31. Warm Residential Oak Chest Paneling (Kitchen Storage Chest "Baú de Casa")
+    upload('chestOak', makeCanvas(256, 256, (ctx, w, h) => {
+      ctx.fillStyle = '#6b472b';
+      ctx.fillRect(0, 0, w, h);
+      for (let y = 0; y < h; y += 3) {
+        ctx.fillStyle = (y % 6 === 0) ? 'rgba(32, 18, 9, 0.16)' : 'rgba(190, 140, 95, 0.10)';
+        ctx.fillRect(0, y, w, 2);
+      }
+      ctx.strokeStyle = '#3c2414';
+      ctx.lineWidth = 10;
+      ctx.strokeRect(8, 8, w - 16, h - 16);
+      ctx.strokeStyle = 'rgba(215, 165, 110, 0.28)';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(22, 22, w - 44, h - 44);
+      addNoise(ctx, w, h, 10);
+    }), false);
+
+    // 32. Desiccated Charcoal Muscle & Sinew Texture (3D Hospital Monster)
+    upload('monsterSkin', makeCanvas(256, 256, (ctx, w, h) => {
+      ctx.fillStyle = '#191d1b';
+      ctx.fillRect(0, 0, w, h);
+      for (let i = 0; i < 120; i++) {
+        const y = (i * 17) % h;
+        ctx.strokeStyle = (i % 3 === 0) ? 'rgba(58, 66, 61, 0.55)' : 'rgba(8, 10, 9, 0.80)';
+        ctx.lineWidth = 1.5 + (i % 3);
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.bezierCurveTo(w * 0.3, y + Math.sin(i) * 14, w * 0.7, y - Math.cos(i) * 14, w, y + ((i % 5) - 2) * 3);
+        ctx.stroke();
+      }
+      addNoise(ctx, w, h, 14);
+    }), true);
+
+    // 33. Dark Crimson Blood Pool & Splatter (Hospital Invasion Scene)
+    upload('bloodPool', makeCanvas(256, 256, (ctx, w, h) => {
+      ctx.clearRect(0, 0, w, h);
+      ctx.fillStyle = '#2d0607';
+      ctx.fillRect(0, 0, w, h);
+      const grad = ctx.createRadialGradient(w * 0.5, h * 0.5, 18, w * 0.5, h * 0.5, w * 0.48);
+      grad.addColorStop(0, '#4f0709');
+      grad.addColorStop(0.58, '#380406');
+      grad.addColorStop(1, '#1a0a0a');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, w, h);
+      for (let i = 0; i < 24; i++) {
+        const ang = (i / 24) * Math.PI * 2;
+        const r = 46 + (i % 5) * 16;
+        ctx.fillStyle = (i % 2 === 0) ? '#5c090b' : '#2a0304';
+        ctx.beginPath();
+        ctx.ellipse(w * 0.5 + Math.cos(ang) * r, h * 0.5 + Math.sin(ang) * r, 14 + (i % 9), 9 + (i % 7), ang, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      addNoise(ctx, w, h, 8);
+    }), false);
+
+    // 34. Clean Clinical Hospital Porcelain Tile (Hospital Geral de Urgência)
+    upload('hospitalTile', makeCanvas(256, 256, (ctx, w, h) => {
+      ctx.fillStyle = '#adb7b2';
+      ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = '#717b76';
+      ctx.lineWidth = 3;
+      for (let i = 0; i <= 4; i++) {
+        const p = (i * w) / 4;
+        ctx.beginPath(); ctx.moveTo(p, 0); ctx.lineTo(p, h); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(0, p); ctx.lineTo(w, p); ctx.stroke();
+      }
+      addNoise(ctx, w, h, 10);
+    }), true);
+
+    // 35. Battery Labels: Green Alkaline (100W), Red Pro (250W), Blue Max (500W)
+    function makeBatteryTex(name, topCol, botCol, label) {
+      upload(name, makeCanvas(128, 128, (ctx, w, h) => {
+        ctx.fillStyle = botCol;
+        ctx.fillRect(0, 0, w, h);
+        ctx.fillStyle = topCol;
+        ctx.fillRect(0, 0, w, Math.floor(h * 0.48));
+        ctx.fillStyle = '#d4af37';
+        ctx.fillRect(0, Math.floor(h * 0.45), w, 8);
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 20px monospace';
+        ctx.fillText(label, 14, 42);
+        ctx.font = 'bold 14px monospace';
+        ctx.fillText('1.5V POWER', 18, 96);
+      }), false);
+    }
+    makeBatteryTex('batteryGreen', '#1e8a42', '#171c19', '100W');
+    makeBatteryTex('batteryRed',   '#b52222', '#1b1414', '250W');
+    makeBatteryTex('batteryBlue',  '#1d5ec4', '#131924', '500W');
+
+    // 36. Water Bottle Label & Hospital Tractor/Elevator Assets
+    upload('waterBottleTex', makeCanvas(128, 128, (ctx, w, h) => {
+      ctx.fillStyle = '#a8dbf2';
+      ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = '#1c74b8';
+      ctx.fillRect(0, 36, w, 54);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 18px sans-serif';
+      ctx.fillText('AGUA PURA', 12, 68);
+    }), false);
+    solidTex('elevatorMetal', '#5e6569', 14);
+    solidTex('mechGearTex', '#474c52', 22);
+    solidTex('mechWireTex', '#a64d28', 18);
 
     return map;
   }

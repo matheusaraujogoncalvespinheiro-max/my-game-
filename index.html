@@ -11,8 +11,7 @@
     <!-- 3D WebGL Canvas -->
     <canvas id="gl-canvas"></canvas>
 
-    <!-- CRT Scanline + Vignette Overlay -->
-    <div class="crt-overlay" aria-hidden="true"></div>
+    <!-- Vignette Overlay (clean vision without scanlines) -->
     <div class="vignette-overlay" aria-hidden="true"></div>
 
     <!-- Top HUD -->
@@ -28,7 +27,7 @@
         <button id="btn-cycle" class="hud-btn" title="Alternar entre Dia e Noite (regra das portas)">
           ☀ / ☾ <span id="btn-cycle-text">Modo: Noite</span>
         </button>
-        <button id="btn-flashlight" class="hud-btn active" title="Ligar/desligar lanterna (Tecla F)">
+        <button id="btn-flashlight" class="hud-btn" title="Ligar/desligar lanterna (Tecla F — pegue no baú da cozinha)">
           🔦 Lanterna [F]
         </button>
         <button id="btn-knock" class="hud-btn" title="Simular batida na porta da frente (Tecla B)">
@@ -37,8 +36,8 @@
         <button id="btn-map" class="hud-btn" title="Mostrar/ocultar mapa da casa (Tecla M)">
           🗺 Mapa [M]
         </button>
-        <button id="btn-inventory" class="hud-btn active" title="Mostrar/ocultar inventário (Tecla I)">
-          🎒 Inventário [I] (<span id="inv-badge-count">0</span>)
+        <button id="btn-inventory" class="hud-btn active" title="Mostrar/ocultar mochila (Tecla I)">
+          🎒 Mochila [I] (<span id="inv-badge-count">0/5</span>)
         </button>
         <button id="btn-character" class="hud-btn" title="Trocar modelo de personagem 3D (pronto para online)">
           👤 <span id="btn-char-text">Lucas</span>
@@ -67,33 +66,48 @@
         <span class="vital-num" id="hunger-val">65%</span>
       </div>
       <div class="vital-row">
-        <span class="vital-label">⛽ MOTOR</span>
+        <span class="vital-label">💧 SEDE</span>
         <div class="hunger-track">
-          <div class="hunger-fill" id="fuel-fill" style="width: 78%"></div>
+          <div class="hunger-fill" id="thirst-fill" style="width: 75%"></div>
         </div>
-        <span class="vital-num" id="fuel-val">78%</span>
+        <span class="vital-num" id="thirst-val">75%</span>
+      </div>
+      <div class="vital-row">
+        <span class="vital-label">🔋 PILHA</span>
+        <span class="vital-num can-badge" id="battery-status">Sem Pilha</span>
+      </div>
+      <div class="vital-row">
+        <span class="vital-label">🛁 HIGIENE</span>
+        <span class="vital-num can-badge" id="hygiene-status">Limpo (Dia 1)</span>
+      </div>
+      <div class="vital-row">
+        <span class="vital-label">⚡ ENERGIA</span>
+        <div class="hunger-track">
+          <div class="hunger-fill" id="fuel-fill" style="width: 100%"></div>
+        </div>
+        <span class="vital-num" id="fuel-val">5000W</span>
+      </div>
+      <div class="vital-row">
+        <span class="vital-label">🛢 GALÃO</span>
+        <span class="vital-num can-badge" id="jerrycan-status">Nenhum</span>
       </div>
     </div>
 
-    <!-- Bottom-Left Inventory Panel -->
+    <!-- Bottom-Left 5-Slot Backpack Inventory Panel -->
     <aside id="inventory-panel" class="inventory-panel">
       <div class="inventory-header">
-        <span>🎒 INVENTÁRIO</span>
-        <small>[I] Ocultar | [1] Comer</small>
+        <span class="backpack-title">
+          <svg class="backpack-svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M9 6V5a3 3 0 0 1 6 0v1"/><rect x="5" y="6" width="14" height="15" rx="3"/><path d="M5 12h14"/><path d="M9 15h6"/>
+          </svg>
+          MOCHILA (<span id="inv-slot-total">0</span>/5)
+        </span>
+        <small>[I] Ocultar | Max 5</small>
       </div>
-      <div id="inventory-item-row" class="inventory-item">
-        <img src="potinho.jpg" alt="Potinho Sabores" class="inv-thumb">
-        <div class="inv-info">
-          <div class="inv-title">Potinho "Sabores" <span id="inv-potinho-count" class="inv-count">x0</span></div>
-          <div class="inv-sub">Extrato de Alma 300g (+1 Vida / +35% Fome)</div>
-          <div class="inv-btns">
-            <button id="btn-eat-potinho" class="inv-btn">🍽 Comer [1]</button>
-            <button id="btn-store-potinho" class="inv-btn">❄ Guardar na Geladeira</button>
-          </div>
-        </div>
-      </div>
+      <div id="backpack-slots" class="backpack-slots"></div>
+      <div id="backpack-actions" class="backpack-actions"></div>
       <div id="inventory-empty" class="inventory-empty">
-        Sem comida no inventário. Abra a geladeira na cozinha para pegar potinhos.
+        Mochila vazia (0/5). Pegue a lanterna no baú da cozinha!
       </div>
     </aside>
 
@@ -164,6 +178,7 @@
   <script src="js/characters.js"></script>
   <script src="js/car_model.js"></script>
   <script src="js/potinho_model.js"></script>
+  <script src="js/monster_model.js"></script>
   <script src="js/window_videos.js"></script>
   <script src="js/house.js"></script>
   <script src="js/exterior.js"></script>

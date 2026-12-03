@@ -43,6 +43,12 @@
     uniform float uEmissive;
     uniform float uHighlight;
     uniform float uNightFactor;
+    uniform float uNightVision;
+
+    uniform float uFlashOn;
+    uniform vec3 uFlashPos;
+    uniform vec3 uFlashDir;
+    uniform vec3 uFlashColor;
 
     #define MAX_LIGHTS 12
     uniform vec3 uLightPos[MAX_LIGHTS];
@@ -65,29 +71,56 @@
           if (dist < range) {
             vec3 L = Lvec / max(dist, 0.0001);
             float att = clamp(1.0 - dist / range, 0.0, 1.0);
-            att = att * att;
-            float diff = max(dot(N, L), 0.12);
+            att = pow(att, 1.40);
+            float diff = max(dot(N, L), 0.28);
             totalLight += uLightColor[i] * diff * att;
           }
         }
       }
 
-      vec3 color = albedo * (totalLight + vec3(uEmissive));
-
-      // Interactive hover subtle green-cyan rim tint
-      if (uHighlight > 0.01) {
-        color += vec3(0.10, 0.34, 0.24) * uHighlight;
+      // Strong tactical circular spotlight beam projected forward from player's flashlight
+      float flashFogClear = 0.0;
+      if (uFlashOn > 0.5) {
+        vec3 fVec = vWorldPos - uFlashPos;
+        float fDist = length(fVec);
+        float fRange = 38.0;
+        if (fDist < fRange) {
+          vec3 fDir = fVec / max(fDist, 0.0001);
+          float cosAng = dot(fDir, normalize(uFlashDir));
+          // Wide bright circular core (~12-20 deg) + generous outer spill halo (~32 deg) + lens ring
+          float innerCone = smoothstep(0.928, 0.978, cosAng);
+          float outerCone = smoothstep(0.848, 0.938, cosAng);
+          float lensRing = smoothstep(0.918, 0.930, cosAng) * smoothstep(0.944, 0.930, cosAng) * 0.42;
+          float fAtt = pow(clamp(1.0 - fDist / fRange, 0.0, 1.0), 0.80);
+          float fDiff = max(dot(N, -fDir), 0.52);
+          float beam = (innerCone * 2.25 + outerCone * 0.88 + lensRing) * fAtt * fDiff;
+          totalLight += uFlashColor * (beam * 1.95);
+          flashFogClear = clamp((innerCone * 0.90 + outerCone * 0.52) * fAtt, 0.0, 0.92);
+        }
       }
 
-      // Exponential distance fog
+      vec3 color = albedo * (totalLight + vec3(uEmissive));
+
+      // Hover highlight disabled so objects never flash when passing the cursor over them
+
+      // Exponential distance fog (flashlight beam clears darkness ahead so you see clearly!)
       float viewDist = length(uCamPos - vWorldPos);
       float fogFactor = exp(-pow(viewDist * uFogDensity, 1.6));
       fogFactor = clamp(fogFactor, 0.0, 1.0);
+      fogFactor = mix(fogFactor, 1.0, flashFogClear);
       color = mix(uFogColor, color, fogFactor);
 
-      // Night-vision / analog horror subtle green-teal grading
-      vec3 nightTint = vec3(color.r * 0.72, color.g * 1.08 + color.r * 0.14, color.b * 0.88 + color.g * 0.08);
-      color = mix(color, nightTint, uNightFactor * 0.65);
+      // Natural color output (slight gentle cool moonlight contrast at night without green tint)
+      vec3 moonGrade = vec3(color.r * 0.97, color.g * 0.98, color.b * 1.03);
+      color = mix(color, moonGrade, uNightFactor * 0.35);
+
+      // Night-Vision IR Security Camera mode (active ONLY for TV CCTV camera feed pass!)
+      if (uNightVision > 0.5) {
+        float luma = dot(color, vec3(0.299, 0.587, 0.114));
+        float boosted = clamp(pow(luma * 2.4 + 0.04, 0.78), 0.0, 1.0);
+        float scan = 0.92 + 0.08 * sin(gl_FragCoord.y * 1.8);
+        color = vec3(boosted * 0.16, boosted * 1.12, boosted * 0.24) * scan;
+      }
 
       gl_FragColor = vec4(color, 1.0);
     }
@@ -522,6 +555,8 @@
       this.interactiveNodes = [];
       this.mirrors = [];
       this.mirrorAvatar = null;
+      this.handFlashlight = null;
+      this.cctvMonitor = null;
       this.worldMeta = { fogNight: 0.068, fogDay: 0.042, ambientBoost: 0 };
 
       // Camera state
@@ -529,12 +564,13 @@
         x: 0,
         y: 0,      // floor Y (0 = main floor, -3.2 = basement)
         z: 3.1,
-        yaw: Math.PI, // looking toward North/Front or South? Let's start facing Front Door (+Z): yaw = Math.PI
+        yaw: Math.PI, // looking toward Front Door (+Z)
         pitch: -0.04,
         eyeHeight: 1.62,
         crouch: false,
         radius: 0.34,
-        flashlight: true
+        hasFlashlight: false,
+        flashlight: false
       };
 
       this.isNight = true;
@@ -558,7 +594,12 @@
         uFogDensity: gl.getUniformLocation(this.program, 'uFogDensity'),
         uEmissive: gl.getUniformLocation(this.program, 'uEmissive'),
         uHighlight: gl.getUniformLocation(this.program, 'uHighlight'),
-        uNightFactor: gl.getUniformLocation(this.program, 'uNightFactor')
+        uNightFactor: gl.getUniformLocation(this.program, 'uNightFactor'),
+        uNightVision: gl.getUniformLocation(this.program, 'uNightVision'),
+        uFlashOn: gl.getUniformLocation(this.program, 'uFlashOn'),
+        uFlashPos: gl.getUniformLocation(this.program, 'uFlashPos'),
+        uFlashDir: gl.getUniformLocation(this.program, 'uFlashDir'),
+        uFlashColor: gl.getUniformLocation(this.program, 'uFlashColor')
       };
 
       this.lightLocs = [];
@@ -611,6 +652,19 @@
 
     customMesh(positions, normals, uvs, indices, minB, maxB) {
       return uploadMesh(this.gl, positions, normals, uvs, indices, minB, maxB);
+    }
+
+    updateMesh(mesh, positions, normals) {
+      const gl = this.gl;
+      if (!mesh || !gl) return;
+      if (positions && mesh.posBuf) {
+        gl.bindBuffer(gl.ARRAY_BUFFER, mesh.posBuf);
+        gl.bufferData(gl.ARRAY_BUFFER, positions instanceof Float32Array ? positions : new Float32Array(positions), gl.DYNAMIC_DRAW || 0x88E8);
+      }
+      if (normals && mesh.normBuf) {
+        gl.bindBuffer(gl.ARRAY_BUFFER, mesh.normBuf);
+        gl.bufferData(gl.ARRAY_BUFFER, normals instanceof Float32Array ? normals : new Float32Array(normals), gl.DYNAMIC_DRAW || 0x88E8);
+      }
     }
 
     createWorld(meta = {}) {
@@ -704,6 +758,37 @@
       this.mirrorAvatar = node;
     }
 
+    initCCTVMonitor(texKey = 'tvLiveFeed', size = 256) {
+      const gl = this.gl;
+      const tex = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, size, size, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      this.textures[texKey] = tex;
+
+      let fbo = null;
+      if (gl.createFramebuffer && gl.createRenderbuffer) {
+        fbo = gl.createFramebuffer();
+        gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+        const rb = gl.createRenderbuffer();
+        gl.bindRenderbuffer(gl.RENDERBUFFER, rb);
+        gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT16, size, size);
+        gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, rb);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        gl.bindRenderbuffer(gl.RENDERBUFFER, null);
+      }
+      this.cctvMonitor = { fbo, texKey, size, activeCam: null };
+      return this.cctvMonitor;
+    }
+
+    setCCTVCam(camCfg) {
+      if (this.cctvMonitor) this.cctvMonitor.activeCam = camCfg || null;
+    }
+
     addNode(opts, parent) {
       const node = new SceneNode(opts);
       (parent || this.root).add(node);
@@ -788,30 +873,61 @@
 
     render() {
       const gl = this.gl;
-      this.root.updateMatrices(null);
+      const eye = this.getEyePos();
+      const fwd = this.getForwardDir();
 
-      // Update highlight states
-      for (let i = 0; i < this.interactiveNodes.length; i++) {
-        const n = this.interactiveNodes[i];
-        const target = n === this.hoveredTarget ? 1.0 : 0.0;
-        n.highlight += (target - n.highlight) * 0.25;
+      // Update camera-locked 3D handheld flashlight when turned ON!
+      if (this.handFlashlight) {
+        this.handFlashlight.visible = !!this.player.flashlight;
+        if (this.player.flashlight) {
+          const yw = this.player.yaw, pt = this.player.pitch;
+          const rx = Math.cos(yw), rz = -Math.sin(yw);
+          const ux = Math.sin(yw) * Math.sin(pt), uy = Math.cos(pt), uz = Math.cos(yw) * Math.sin(pt);
+          const bob = Math.sin(this.bobPhase || 0) * 0.008;
+          this.handFlashlight.pos[0] = eye[0] + rx * 0.21 + ux * (-0.17 + bob) + fwd[0] * 0.38;
+          this.handFlashlight.pos[1] = eye[1] + uy * (-0.17 + bob) + fwd[1] * 0.38;
+          this.handFlashlight.pos[2] = eye[2] + rz * 0.21 + uz * (-0.17 + bob) + fwd[2] * 0.38;
+          this.handFlashlight.rot[0] = pt + 0.04;
+          this.handFlashlight.rot[1] = yw + 0.05;
+          this.handFlashlight.rot[2] = 0;
+        }
       }
 
-      const bg = this.isNight ? [0.01, 0.03, 0.02] : [0.04, 0.05, 0.04];
-      const eye = this.getEyePos();
+      this.root.updateMatrices(null);
+
+      // Hover highlight disabled cleanly so interactables never blink
+      for (let i = 0; i < this.interactiveNodes.length; i++) {
+        this.interactiveNodes[i].highlight = 0;
+      }
+
+      const bg = this.isNight ? [0.015, 0.017, 0.022] : [0.045, 0.048, 0.052];
 
       gl.useProgram(this.program);
       gl.uniform1i(this.locs.uTex, 0);
 
-      // Setup shared lights once for both mirror reflection passes and main pass
+      // Setup shared lights + tactical circular spotlight beam for both passes (scaled by battery power!)
       const activeLights = [];
-      if (this.player.flashlight) {
-        const fwd = this.getForwardDir();
+      const fPow = (this.player.flashlightPower !== undefined) ? Math.max(0, this.player.flashlightPower) : 1.0;
+      const flashActuallyLit = !!this.player.flashlight && fPow > 0.02;
+      if (flashActuallyLit) {
+        // Immediate wide bounce fill around player + bright projected spotlight uniform
         activeLights.push({
-          pos: [eye[0] + fwd[0] * 0.3, eye[1] + fwd[1] * 0.25, eye[2] + fwd[2] * 0.3],
-          color: this.isNight ? [0.72, 0.96, 0.82] : [0.78, 0.76, 0.65],
-          range: 7.5
+          pos: [eye[0] + fwd[0] * 0.32, eye[1] - 0.10, eye[2] + fwd[2] * 0.32],
+          color: this.isNight
+            ? [0.38 * fPow, 0.48 * fPow, 0.42 * fPow]
+            : [0.42 * fPow, 0.40 * fPow, 0.34 * fPow],
+          range: Math.max(1.8, 5.8 * (0.45 + 0.55 * fPow))
         });
+        gl.uniform1f(this.locs.uFlashOn, 1.0);
+        gl.uniform3f(this.locs.uFlashPos, eye[0] + fwd[0] * 0.16, eye[1] - 0.10, eye[2] + fwd[2] * 0.16);
+        gl.uniform3f(this.locs.uFlashDir, fwd[0], fwd[1], fwd[2]);
+        const fc = this.player.flashlightColor || (this.isNight ? [1.0, 1.0, 0.92] : [1.0, 0.98, 0.86]);
+        gl.uniform3f(this.locs.uFlashColor, fc[0] * fPow, fc[1] * fPow, fc[2] * fPow);
+      } else {
+        gl.uniform1f(this.locs.uFlashOn, 0.0);
+        gl.uniform3f(this.locs.uFlashPos, 0, 0, 0);
+        gl.uniform3f(this.locs.uFlashDir, 0, 0, -1);
+        gl.uniform3f(this.locs.uFlashColor, 0, 0, 0);
       }
 
       const sortedRoomLights = this.lights
@@ -845,20 +961,91 @@
       const boost = this.worldMeta.ambientBoost || 0;
       const setLightingUniforms = (nightOverride) => {
         if (this.isNight) {
-          gl.uniform3f(this.locs.uAmbient, 0.14 + boost * 0.5, 0.21 + boost, 0.17 + boost * 0.7);
-          gl.uniform3f(this.locs.uFogColor, 0.01, 0.035, 0.025);
+          gl.uniform3f(this.locs.uAmbient, 0.045 + boost * 0.5, 0.048 + boost * 0.5, 0.056 + boost * 0.6);
+          gl.uniform3f(this.locs.uFogColor, 0.014, 0.016, 0.021);
           gl.uniform1f(this.locs.uFogDensity, this.worldMeta.fogNight);
           gl.uniform1f(this.locs.uNightFactor, nightOverride !== undefined ? nightOverride : 1.0);
         } else {
-          gl.uniform3f(this.locs.uAmbient, 0.34 + boost * 0.5, 0.33 + boost * 0.5, 0.29 + boost * 0.5);
-          gl.uniform3f(this.locs.uFogColor, 0.05, 0.06, 0.05);
+          gl.uniform3f(this.locs.uAmbient, 0.34 + boost * 0.5, 0.33 + boost * 0.5, 0.30 + boost * 0.5);
+          gl.uniform3f(this.locs.uFogColor, 0.05, 0.055, 0.06);
           gl.uniform1f(this.locs.uFogDensity, this.worldMeta.fogDay);
           gl.uniform1f(this.locs.uNightFactor, nightOverride !== undefined ? nightOverride : 0.15);
         }
       };
 
-      // --- Pass 1: Real-Time Planar Reflection Mirrors (when player is in front of mirror & nearby) ---
+      // --- Pass 0: Real-Time Exterior CCTV Camera Feed to Living Room TV Screen ---
+      if (this.cctvMonitor && this.cctvMonitor.fbo && this.cctvMonitor.activeCam && gl.bindFramebuffer) {
+        const cam = this.cctvMonitor.activeCam;
+        const wasHandVis = this.handFlashlight ? this.handFlashlight.visible : false;
+        if (this.handFlashlight) this.handFlashlight.visible = false;
+
+        // Bind lights closest to exterior CCTV camera position without player's handheld beam
+        const camLights = this.lights
+          .filter((l) => l.enabled)
+          .map((l) => ({
+            l,
+            d2: (l.pos[0] - cam.pos[0]) ** 2 + (l.pos[1] - cam.pos[1]) ** 2 + (l.pos[2] - cam.pos[2]) ** 2
+          }))
+          .sort((a, b) => a.d2 - b.d2);
+        for (let i = 0; i < 12; i++) {
+          const slot = this.lightLocs[i];
+          if (i < camLights.length) {
+            const al = camLights[i].l;
+            gl.uniform3fv(slot.pos, al.pos);
+            gl.uniform3fv(slot.color, al.color);
+            gl.uniform1f(slot.range, al.range);
+          } else {
+            gl.uniform3f(slot.pos, 0, 0, 0);
+            gl.uniform3f(slot.color, 0, 0, 0);
+            gl.uniform1f(slot.range, 0.0);
+          }
+        }
+        gl.uniform1f(this.locs.uFlashOn, 0.0);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, this.cctvMonitor.fbo);
+        gl.viewport(0, 0, this.cctvMonitor.size, this.cctvMonitor.size);
+        gl.clearColor(0.02, 0.025, 0.03, 1.0);
+        gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+        const cProj = M4.perspective((cam.fov || 70) * Math.PI / 180, 1.38, 0.25, 65.0);
+        const cView = M4.viewFPS(cam.pos, cam.yaw, cam.pitch);
+        gl.uniformMatrix4fv(this.locs.uProj, false, cProj);
+        gl.uniformMatrix4fv(this.locs.uView, false, cView);
+        gl.uniform3fv(this.locs.uCamPos, cam.pos);
+        // Night-Vision IR camera feed (no WebGL self-feedback, boosted phosphor IR illumination!)
+        gl.uniform3f(this.locs.uAmbient, 0.42, 0.46, 0.44);
+        gl.uniform3f(this.locs.uFogColor, 0.02, 0.06, 0.03);
+        gl.uniform1f(this.locs.uFogDensity, 0.014);
+        gl.uniform1f(this.locs.uNightFactor, 0.0);
+        gl.uniform1f(this.locs.uNightVision, 1.0);
+        this._skipTexKey = this.cctvMonitor.texKey;
+        this.drawNodeRecursive(this.root);
+        this._skipTexKey = null;
+        gl.uniform1f(this.locs.uNightVision, 0.0);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+
+        // Restore active lights & player flashlight uniforms for Mirror & Main pass
+        for (let i = 0; i < 12; i++) {
+          const slot = this.lightLocs[i];
+          if (i < activeLights.length) {
+            const al = activeLights[i];
+            gl.uniform3fv(slot.pos, al.pos);
+            gl.uniform3fv(slot.color, al.color);
+            gl.uniform1f(slot.range, al.range);
+          } else {
+            gl.uniform3f(slot.pos, 0, 0, 0);
+            gl.uniform3f(slot.color, 0, 0, 0);
+            gl.uniform1f(slot.range, 0.0);
+          }
+        }
+        gl.uniform1f(this.locs.uFlashOn, flashActuallyLit ? 1.0 : 0.0);
+        if (this.handFlashlight) this.handFlashlight.visible = wasHandVis;
+      } else {
+        gl.uniform1f(this.locs.uNightVision, 0.0);
+      }
+
+      // --- Pass 1: Real-Time Planar Reflection Mirrors (hide first-person prop so flashlight never floats!) ---
       if (this.mirrors && this.mirrors.length && gl.bindFramebuffer) {
+        const wasHandMirrorVis = this.handFlashlight ? this.handFlashlight.visible : false;
+        if (this.handFlashlight) this.handFlashlight.visible = false;
         for (let mi = 0; mi < this.mirrors.length; mi++) {
           const m = this.mirrors[mi];
           if (!m.fbo) continue;
@@ -905,6 +1092,7 @@
           m.node.visible = true;
           if (this.mirrorAvatar) this.mirrorAvatar.visible = false;
         }
+        if (this.handFlashlight) this.handFlashlight.visible = wasHandMirrorVis;
       }
 
       // --- Pass 2: Main Camera Render ---
@@ -926,7 +1114,7 @@
 
     drawNodeRecursive(node) {
       if (!node.visible) return;
-      if (node.mesh && !node.noDraw) {
+      if (node.mesh && !node.noDraw && !(this._skipTexKey && node.tex === this._skipTexKey)) {
         const gl = this.gl;
         const m = node.mesh;
 
