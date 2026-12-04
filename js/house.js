@@ -86,10 +86,13 @@
 
       let tainted = false;
       let lastTime = -1;
-      videoUpdaters.push(() => {
+      let lastUploadMs = 0;
+      videoUpdaters.push((nowMs) => {
         if (tainted || vid.readyState < 2 || !pCtx) return;
         if (vid.paused) vid.play().catch(() => {});
         if (vid.currentTime === lastTime && lastTime >= 0) return;
+        if (nowMs - lastUploadMs < 66) return;
+        lastUploadMs = nowMs;
         lastTime = vid.currentTime;
         try {
           pCtx.drawImage(vid, 0, 0, pCanvas.width, pCanvas.height);
@@ -121,6 +124,7 @@
         emissive: opts.emissive || 0,
         visible: opts.visible !== undefined ? opts.visible : true,
         noDraw: !!opts.noDraw,
+        dynamic: !!opts.dynamic,
         interactable: opts.interactable || null
       }, opts.parent);
 
@@ -188,9 +192,10 @@
     // Helper: build ceiling lamp with balanced, natural room illumination
     function buildCeilingLamp(id, x, y, z, color, range, initialOn = true) {
       box(x, y + 0.14, z, 0.03, 0.28, 0.03, 'metal');
-      const shade = box(x, y, z, 0.26, 0.1, 0.26, 'metal', { color: [0.6, 0.65, 0.6] });
+      const shade = box(x, y, z, 0.26, 0.1, 0.26, 'metal', { color: [0.6, 0.65, 0.6], dynamic: true });
       const bulb = box(x, y - 0.06, z, 0.12, 0.07, 0.12, 'lampGlow', {
-        emissive: initialOn ? 0.85 : 0.0
+        emissive: initialOn ? 0.85 : 0.0,
+        dynamic: true
       });
       const balColor = [color[0] * 1.05, color[1] * 1.05, color[2] * 1.05];
       const balRange = Math.max(range * 1.42, 9.2);
@@ -203,7 +208,8 @@
     function buildWallSwitch(id, roomLabel, lightIds, cfg) {
       const root = engine.addNode({
         pos: [cfg.x, cfg.y, cfg.z],
-        rot: [0, cfg.axis === 'x' ? (cfg.dir > 0 ? Math.PI * 0.5 : -Math.PI * 0.5) : (cfg.dir > 0 ? 0 : Math.PI), 0]
+        rot: [0, cfg.axis === 'x' ? (cfg.dir > 0 ? Math.PI * 0.5 : -Math.PI * 0.5) : (cfg.dir > 0 ? 0 : Math.PI), 0],
+        dynamic: true
       });
       const toggleSwitch = () => {
         const entries = lightIds.map((lid) => state.lights[lid]).filter(Boolean);
@@ -326,7 +332,7 @@
         ? [frameX + cfg.hingeSide * (leafW * 0.5), 0, frameZ + pivotV]
         : [frameX + pivotV, 0, frameZ + cfg.hingeSide * (leafW * 0.5)];
 
-      const pivot = engine.addNode({ pos: pivotPos });
+      const pivot = engine.addNode({ pos: pivotPos, dynamic: true });
 
       const doorData = {
         id: cfg.id,
@@ -657,6 +663,7 @@
           mesh,
           tex,
           color: tint,
+          dynamic: true,
           interactable: {
             getLabel: () => {
               if (!cfg.isShower && !engine.isNight && !curtainState.open) {
@@ -699,6 +706,7 @@
             pos: cfg.axis === 'z'
               ? [cfg.x + rOff, rodY - 0.004, cfg.z + rodOff]
               : [cfg.x + rodOff, rodY - 0.004, cfg.z + rOff],
+            dynamic: true,
             rot: ringRot,
             mesh: ringMesh,
             tex: ringTex,
@@ -796,7 +804,7 @@
     });
 
     // Hallway Rug & Trapdoor to Basement (fixed: can both descend AND close the trapdoor anytime!)
-    const trapPivot = engine.addNode({ pos: [0, -0.01, -0.1] });
+    const trapPivot = engine.addNode({ pos: [0, -0.01, -0.1], dynamic: true });
     const trapDoorMesh = engine.box(0.98, 0.05, 0.98, true);
     engine.addNode({
       pos: [0, 0, 0.5],
@@ -832,6 +840,7 @@
 
     const hallwayRug = box(0, 0.025, 0.4, 1.7, 0.02, 2.4, 'rug', {
       stretchUV: true,
+      dynamic: true,
       interactable: {
         getLabel: () => state.rugMoved ? '🧶 Cobrir Alçapão com o Tapete' : '🧶 Afastar Tapete do Corredor',
         onInteract: () => {
@@ -1014,7 +1023,7 @@
     box(0, 0.355, 0.236, 0.50, 0.13, 0.020, 'doorTrim', { color: [1.02, 0.92, 0.82], parent: nsRoot });
     engine.addNode({ pos: [0, 0.355, 0.258], rot: [Math.PI * 0.5, 0, 0], mesh: engine.cylinder(0.014, 0.010, 0.022, 12), tex: 'brassPolished' }, nsRoot);
     // Interactive Sliding Top Drawer!
-    const nsDrawerNode = engine.addNode({ pos: [0, 0.505, 0.236] }, nsRoot);
+    const nsDrawerNode = engine.addNode({ pos: [0, 0.505, 0.236], dynamic: true }, nsRoot);
     box(0, 0, 0, 0.50, 0.13, 0.022, 'doorTrim', {
       color: [1.04, 0.94, 0.84],
       parent: nsDrawerNode,
@@ -1058,6 +1067,7 @@
     box(0, 0, 0, 0.28, 0.165, 0.14, 'doorTrim', { color: [0.95, 0.85, 0.74], parent: radioRoot, interactable: radioInteractable });
     const radioDialGlow = box(0, 0, 0.072, 0.26, 0.145, 0.008, 'radioFront', {
       stretchUV: true,
+      dynamic: true,
       emissive: 0.05,
       parent: radioRoot,
       interactable: radioInteractable
@@ -1083,11 +1093,12 @@
     };
     engine.addNode({ pos: [0.18, 0.625, -0.06], mesh: lampBaseMesh, tex: 'porcelainGloss', color: [0.32, 0.38, 0.36], interactable: bedLampInteract }, nsRoot);
     engine.addNode({ pos: [0.18, 0.835, -0.06], mesh: engine.cylinder(0.009, 0.011, 0.06, 12), tex: 'brassPolished' }, nsRoot);
-    const bedLampBulb = engine.addNode({ pos: [0.18, 0.885, -0.06], mesh: engine.cylinder(0.026, 0.022, 0.055, 14), tex: 'lampGlow', color: [1.0, 0.92, 0.72], emissive: 0.92 }, nsRoot);
+    const bedLampBulb = engine.addNode({ pos: [0.18, 0.885, -0.06], mesh: engine.cylinder(0.026, 0.022, 0.055, 14), tex: 'lampGlow', color: [1.0, 0.92, 0.72], emissive: 0.92, dynamic: true }, nsRoot);
     const bedLampShade = engine.addNode({
       pos: [0.18, 0.925, -0.06],
       mesh: engine.cylinder(0.088, 0.132, 0.175, 20, false),
       tex: 'bedSheet',
+      dynamic: true,
       color: [0.98, 0.90, 0.74],
       emissive: 0.32,
       doubleSided: true,
@@ -1105,7 +1116,7 @@
     // =========================================================================
     // HOLLOW 3D DOUBLE-DOOR WARDROBE + 6 REALISTIC 3D HANGING CLOTHES ON HANGERS (FLUID SWAY!)
     // =========================================================================
-    const wardRoot = engine.addNode({ pos: [2.18, 0, -7.20] });
+    const wardRoot = engine.addNode({ pos: [2.18, 0, -7.20], dynamic: true });
     // Solid Back, Left, Right, Roof, Crown Cornice, Plinth Base, Bottom Drawers & Upper Shelf (TRULY HOLLOW INSIDE!)
     box( 0.36, 1.08,  0.00, 0.05, 2.16, 1.62, 'doorTrim', { color: [0.78, 0.70, 0.62], parent: wardRoot }); // Back wall
     box( 0.00, 1.08, -0.79, 0.76, 2.16, 0.05, 'doorTrim', { color: [0.88, 0.80, 0.72], parent: wardRoot }); // Left wall (-Z)
@@ -1363,6 +1374,7 @@
 
     const tvScreen = box(-4.5, 1.00, -4.155, 0.78, 0.54, 0.025, 'tvAlert', {
       stretchUV: true,
+      dynamic: true,
       emissive: 0.78,
       interactable: tvInteract
     });
@@ -1372,6 +1384,7 @@
     box(-2.55, 1.0, -4.48, 1.1, 2.0, 0.42, 'woodDark', { collide: true });
     box(-6.4, 0.8, -4.3, 0.12, 1.6, 0.12, 'metal', { collide: true });
     const floorLampBulb = box(-6.4, 1.68, -4.3, 0.34, 0.26, 0.34, 'lampGlow', {
+      dynamic: true,
       emissive: 0.7,
       interactable: {
         getLabel: () => 'Abajur da Sala (Ligar / Desligar)',
@@ -1412,7 +1425,7 @@
     // REALISTIC 3D FUNCTIONAL BATHROOM SINK & VANITY + LIVE REFLECTIVE MIRROR
     // =========================================================================
     state.sinkOn = false;
-    const sinkRoot = engine.addNode({ pos: [-5.39, 0, 1.75] });
+    const sinkRoot = engine.addNode({ pos: [-5.39, 0, 1.75], dynamic: true });
     const toggleSink = () => {
       state.sinkOn = !state.sinkOn;
       if (global.SoundEngine.setSinkWater) {
@@ -1618,7 +1631,7 @@
     // (Positioned cleanly from West Wall x = -5.40 outward toward +X, ZERO clipping!)
     // =========================================================================
     state.toiletFlush = { active: false, t: 0, duration: 3.8 };
-    const toiletRoot = engine.addNode({ pos: [-5.39, 0, 0.72] });
+    const toiletRoot = engine.addNode({ pos: [-5.39, 0, 0.72], dynamic: true });
     const triggerToiletFlush = () => {
       if (state.toiletFlush.active && state.toiletFlush.t < 2.2) return;
       state.toiletFlush.active = true;
@@ -1862,6 +1875,7 @@
       tex: 'waterSwirl',
       color: [0.85, 0.98, 1.0],
       emissive: 0.24,
+      dynamic: true,
       visible: false
     }, tubRoot);
     const tubSplashDisc = engine.addNode({
@@ -1870,6 +1884,7 @@
       tex: 'waterSwirl',
       color: [0.95, 1.0, 1.0],
       emissive: 0.36,
+      dynamic: true,
       visible: false
     }, tubRoot);
 
@@ -1925,6 +1940,7 @@
       rot: [Math.PI * 0.5, 0, 0],
       mesh: engine.cylinder(0.026, 0.028, 0.056, 18),
       tex: 'chromePolished',
+      dynamic: true,
       interactable: showerInteractable
     });
     // Left (Hot - red ring) & Right (Cold - blue ring) rotary knobs
@@ -2065,6 +2081,7 @@
         uvScale: [2, 3],
         emissive: 0.36,
         doubleSided: true,
+        dynamic: true,
         visible: false
       });
       showerStreams.push(sNode);
@@ -2113,7 +2130,7 @@
     // Interactive Sliding Battery Desk Drawer (right pedestal top drawer -> holds 4 pairs of Green Alkaline 100W Batteries!)
     let officeBatDrawerOpen = false;
     let officeBatPairsRemaining = 4;
-    const officeBatDrawerPivot = engine.addNode({ pos: [-0.04, 0.56, 0.68] }, deskRoot);
+    const officeBatDrawerPivot = engine.addNode({ pos: [-0.04, 0.56, 0.68], dynamic: true }, deskRoot);
     const batDrawerInteract = {
       getLabel: () => officeBatDrawerOpen ? '🗄 Fechar Gaveta da Escrivaninha' : '🗄 Abrir Gaveta da Escrivaninha (Pilhas)',
       onInteract: () => {
@@ -2197,7 +2214,7 @@
     engine.addCollider(3.74, 5.46, -1.36, -0.94, { minY: 0, maxY: 2.2, active: true });
 
     // 3rd Type Flashlight (Lanterna Industrial Azul-Aço) on the Office Bookcase Shelf!
-    const officeFlashMount = engine.addNode({ pos: [5.10, 0.98, -1.24], rot: [0, 0.4, 0] });
+    const officeFlashMount = engine.addNode({ pos: [5.10, 0.98, -1.24], rot: [0, 0.4, 0], dynamic: true });
     let officeFlashPresent = true;
     const officeFlashModel = build3DFlashlight(officeFlashMount, {
       getLabel: () => '🔦 Pegar Lanterna Industrial (Tipo 3 - Longa Distância)',
@@ -2229,6 +2246,7 @@
       pos: [5.9, 1.05, -4.3],
       mesh: drawerMesh,
       tex: 'metal',
+      dynamic: true,
       color: [0.75, 0.8, 0.78],
       interactable: {
         getLabel: () => state.drawerOpen ? 'Fechar Gaveta do Arquivo' : 'Abrir Gaveta do Arquivo',
@@ -2289,7 +2307,7 @@
     engine.addCollider(5.45, 6.28, -0.24, 0.60, { minY: 0, maxY: 2.0, active: true });
 
     // Fridge interior cold light (switches ON when door opens!)
-    const fridgeBulb = box(5.80, 1.80, 0.18, 0.18, 0.03, 0.26, 'lampGlow', { emissive: 0.0 });
+    const fridgeBulb = box(5.80, 1.80, 0.18, 0.18, 0.03, 0.26, 'lampGlow', { emissive: 0.0, dynamic: true });
     const fridgeLight = engine.addLight([5.65, 1.32, 0.18], [0.78, 1.0, 0.96], 3.4, false);
 
     // 3 Interior 3D Shelves + Store-back interaction
@@ -2328,12 +2346,13 @@
             }
           }
         });
+        if (slot.node) slot.node.dynamic = true;
       }
       state.potinhos.push(slot);
     });
 
     // Swinging 3D Fridge Door + Handle + Inner Door Racks
-    const fridgePivot = engine.addNode({ pos: [5.42, 0, -0.22] });
+    const fridgePivot = engine.addNode({ pos: [5.42, 0, -0.22], dynamic: true });
     const fridgeDoorMesh = engine.box(0.06, 1.88, 0.80, true);
     engine.addNode({
       pos: [0, 0.97, 0.40],
@@ -2409,13 +2428,14 @@
       tex: 'waterTex',
       color: [0.85, 0.96, 1.0],
       emissive: 0.22,
+      dynamic: true,
       visible: false
     }, kSinkRoot);
     engine.addCollider(5.64, 6.42, 1.40, 2.90, { minY: 0, maxY: 1.0, active: true });
 
     // Home-Style Residential Oak Storage Chest ('Baú de Casa') moved AWAY from fridge to x = 2.68, z = 0.05!
     // Silent open/close toggle ONLY (no popup/message spam!), plus physical 3D items inside to grab/store!
-    const chestRoot = engine.addNode({ pos: [2.68, 0, 0.05] });
+    const chestRoot = engine.addNode({ pos: [2.68, 0, 0.05], dynamic: true });
     const chestToggleInteract = {
       getLabel: () => state.chestOpen ? '📦 Fechar Baú' : '📦 Abrir Baú',
       onInteract: () => {
@@ -2587,7 +2607,7 @@
     box( 1.85, BY + 0.4,  1.8, 0.8, 0.8, 0.8, 'cardboard', { collide: true });
 
     // Multi-tier Basement Storage Shelving Unit (East Wall x = 2.05, z in [-1.6 .. 0.6])
-    const bShelfRoot = engine.addNode({ pos: [2.05, BY, -0.5] });
+    const bShelfRoot = engine.addNode({ pos: [2.05, BY, -0.5], dynamic: true });
     [[-0.28, -1.0], [0.28, -1.0], [-0.28, 1.0], [0.28, 1.0]].forEach(([px, pz]) => {
       box(px, 1.02, pz, 0.06, 2.04, 0.06, 'woodDark', { parent: bShelfRoot });
     });
@@ -2651,7 +2671,8 @@
     function update(dt) {
       timeAcc += dt;
 
-      for (const upd of videoUpdaters) upd();
+      const nowMs = timeAcc * 1000;
+      for (const upd of videoUpdaters) upd(nowMs);
 
       // Doors silky spring-damper physical swing + natural lever handle anticipation!
       const dDt = Math.min(0.035, dt);

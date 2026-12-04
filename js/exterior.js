@@ -27,11 +27,19 @@
       hospitalMonster: null,
       monsterState: {
         mode: 'feed',
+        aiState: 'feed',
         hasNoticed: false,
         attackCooldown: 0,
         paralyzedSoundPlayed: false,
         soundTarget: null,
-        soundTimer: 0
+        soundTimer: 0,
+        velY: 0,
+        lastKnownPos: null,
+        lastSeenTimer: 0,
+        patrolIdx: 0,
+        patrolWait: 0,
+        ambushTimer: 0,
+        stuckTimer: 0
       },
       corridorLights: [],
       areas: [
@@ -64,6 +72,7 @@
         visible: opts.visible !== undefined ? opts.visible : true,
         noDraw: !!opts.noDraw,
         doubleSided: !!opts.doubleSided,
+        dynamic: !!opts.dynamic,
         interactable: opts.interactable || null
       }, opts.parent);
       if (opts.collide) {
@@ -347,7 +356,7 @@
     //    + BEDROOM FUEL CONTROL PANEL + PICK-UP / FILL / POUR JERRYCAN WORKFLOW
     // =========================================================================
     const genRoot = engine.addNode({ pos: [0.0, -0.06, -10.82], rot: [0, Math.PI, 0] });
-    const genVibeRoot = engine.addNode({ pos: [0, 0, 0] }, genRoot);
+    const genVibeRoot = engine.addNode({ pos: [0, 0, 0], dynamic: true }, genRoot);
 
     function setTreeVisible(node, v) {
       node.visible = v;
@@ -662,7 +671,7 @@
       const interact = opt.interactable || genInteract;
       const bodyTint = opt.tint || [0.92, 0.16, 0.14];
       const darkSteel = [0.48, 0.09, 0.08];
-      const jc = engine.addNode({ pos: [jx, jy, jz], rot: [0, jrot, 0] });
+      const jc = engine.addNode({ pos: [jx, jy, jz], rot: [0, jrot, 0], dynamic: true });
 
       // Sculpted steel jerrycan tank body with stamped X-ribs & perimeter weld seam
       engine.addNode({
@@ -875,6 +884,7 @@
     } else {
       porchVisitor = engine.addNode({ pos: [0, 0, 6.72], visible: false });
     }
+    if (porchVisitor) porchVisitor.dynamic = true;
     state.porchVisitor = porchVisitor;
 
     function applyPowerState(on) {
@@ -907,6 +917,7 @@
       pos: [2.25, 0.075, 11.4],
       mesh: ballMesh,
       tex: 'basketball',
+      dynamic: true,
       interactable: {
         getLabel: () => '🏀 Chutar Bola de Basquete',
         onInteract: () => {
@@ -941,7 +952,7 @@
     // 5B. REALISTIC 3D TREES, SCULPTED 3D BUSHES & MULTI-BLADE MATO MAP-WIDE
     // =========================================================================
     function makeOrganicLobeMesh(radius, seed) {
-      const segs = 14, rings = 10;
+      const segs = 9, rings = 6;
       const positions = [], normals = [], uvs = [], indices = [];
       const verts = [];
       for (let r = 0; r <= rings; r++) {
@@ -1027,8 +1038,8 @@
 
     const lobeMeshA = makeOrganicLobeMesh(0.55, 1.3);
     const lobeMeshB = makeOrganicLobeMesh(0.46, 4.1);
-    const matoPatchLow  = makeMatoPatchMesh(24, 0.65, 0.28, 0.55, 1.1);
-    const matoPatchTall = makeMatoPatchMesh(30, 0.82, 0.45, 0.96, 2.7);
+    const matoPatchLow  = makeMatoPatchMesh(14, 0.65, 0.28, 0.55, 1.1);
+    const matoPatchTall = makeMatoPatchMesh(18, 0.82, 0.45, 0.96, 2.7);
 
     // Sculpted 3D Organic Shrub / Bush (clustered organic leaf lobes + woody stems + 3D weed skirt)
     function buildSculptedBush(bx, bz, sc = 1.0, rotY = 0, opts = {}) {
@@ -1334,7 +1345,7 @@
     });
 
     // Real 3D Car (CarModelAsset) parked off the dirt road, rear 3/4 to house, headlights aimed at road/bush!
-    const carRoot = engine.addNode({ pos: [-2.55, -0.075, 16.5], rot: [0, Math.PI + 0.42, 0] });
+    const carRoot = engine.addNode({ pos: [-2.55, -0.075, 16.5], rot: [0, Math.PI + 0.42, 0], dynamic: true });
     const carHeadlightMats = [];
     const carHeadlightNodes = [];
     if (global.CarModelAsset && global.CarModelAsset.buildMeshes) {
@@ -1494,7 +1505,8 @@
       color: [0.42, 0.14, 0.12],
       scale: [1, 0.08, 1],
       uvScale: [2, 2],
-      doubleSided: true
+      doubleSided: true,
+      dynamic: true
     });
     let guaritaCurtainClosedProg = 0;
     let guaritaLeftTriggered = false;
@@ -1508,8 +1520,9 @@
         visible: true
       });
       guaritaGuardChar.root.rot[0] = -0.07;
+      guaritaGuardChar.root.dynamic = true;
     } else {
-      const gg = engine.addNode({ pos: [-3.30, 0, 27.08] });
+      const gg = engine.addNode({ pos: [-3.30, 0, 27.08], dynamic: true });
       wBox(0, 1.15, 0, 0.42, 0.56, 0.24, 'clothesFabric', { color: [0.18, 0.24, 0.36], parent: gg });
       engine.addNode({ pos: [0, 1.56, 0], mesh: makeSphereMesh(0.115, 12, 10), tex: 'whitePorcelain', color: [0.84, 0.66, 0.52] }, gg);
       guaritaGuardChar = { root: gg, update: () => {} };
@@ -1574,8 +1587,8 @@
       }
     };
 
-    const leftGatePivot = engine.addNode({ pos: [-1.94, 0, 29.2] });
-    const rightGatePivot = engine.addNode({ pos: [ 1.94, 0, 29.2] });
+    const leftGatePivot = engine.addNode({ pos: [-1.94, 0, 29.2], dynamic: true });
+    const rightGatePivot = engine.addNode({ pos: [ 1.94, 0, 29.2], dynamic: true });
     [
       { pivot: leftGatePivot, dir: 1 },
       { pivot: rightGatePivot, dir: -1 }
@@ -1642,22 +1655,22 @@
     // Ground Floor Slab (Floor 1, y = -0.04)
     wBox(0, -0.04, 45.0, 22.0, 0.08, 23.0, 'hospitalTile', { uvScale: [11, 11] });
 
-    // Upper Floor Slabs (Floors 2, 3, 4 at y = 3.6, 7.2, 10.8) with open cut-outs for Elevator Shaft [-10.8..-7.2, 48.6..51.6] & Main Stairwell [8.0..10.8, 48.2..56.2]!
+    // Upper Floor Slabs (Floors 2, 3, 4 at y = 3.6, 7.2, 10.8) with colliders (blocks vertical flashlight rays!)
     for (let fl = 1; fl <= 3; fl++) {
       const fy = fl * FH - 0.05;
       // Front/Main wing slab (z = 33.6..48.2)
-      wBox(0, fy, 40.9, 21.8, 0.12, 14.6, 'hospitalTile', { uvScale: [11, 7] });
-      wBox(0, fy - 0.065, 40.9, 21.8, 0.02, 14.6, 'ceiling', { color: [0.85, 0.88, 0.90], uvScale: [10, 7] });
+      wBox(0, fy, 40.9, 21.8, 0.12, 14.6, 'hospitalTile', { color: [0.76, 0.80, 0.80], uvScale: [11, 7], collide: true });
+      wBox(0, fy - 0.065, 40.9, 21.8, 0.02, 14.6, 'ceiling', { color: [0.58, 0.62, 0.64], uvScale: [10, 7] });
       // Center-Rear wing slab between Elevator & Main Stairs (x = -7.2..8.0, z = 48.2..56.3)
-      wBox(0.4, fy, 52.25, 15.2, 0.12, 8.1, 'hospitalTile', { uvScale: [8, 4] });
-      wBox(0.4, fy - 0.065, 52.25, 15.2, 0.02, 8.1, 'ceiling', { color: [0.85, 0.88, 0.90], uvScale: [8, 4] });
+      wBox(0.4, fy, 52.25, 15.2, 0.12, 8.1, 'hospitalTile', { color: [0.76, 0.80, 0.80], uvScale: [8, 4], collide: true });
+      wBox(0.4, fy - 0.065, 52.25, 15.2, 0.02, 8.1, 'ceiling', { color: [0.58, 0.62, 0.64], uvScale: [8, 4] });
       // Narrow strip ahead of & behind Elevator shaft (x = -10.9..-7.2)
-      wBox(-9.05, fy, 48.4, 3.7, 0.12, 0.4, 'hospitalTile', { uvScale: [2, 1] });
-      wBox(-9.05, fy, 53.95, 3.7, 0.12, 4.7, 'hospitalTile', { uvScale: [2, 3] });
+      wBox(-9.05, fy, 48.4, 3.7, 0.12, 0.4, 'hospitalTile', { color: [0.76, 0.80, 0.80], uvScale: [2, 1], collide: true });
+      wBox(-9.05, fy, 53.95, 3.7, 0.12, 4.7, 'hospitalTile', { color: [0.76, 0.80, 0.80], uvScale: [2, 3], collide: true });
     }
     // 4th Floor Ceiling & Rooftop Slab (y = 14.48)
     wBox(0, FH * 4 + 0.08, 45.0, 22.4, 0.28, 23.4, 'concrete', { color: [0.32, 0.36, 0.34] });
-    wBox(0, FH * 4 + 0.02, 45.0, 22.0, 0.08, 23.0, 'ceiling', { color: [0.82, 0.86, 0.88], uvScale: [10, 10], doubleSided: true });
+    wBox(0, FH * 4 + 0.02, 45.0, 22.0, 0.08, 23.0, 'ceiling', { color: [0.56, 0.60, 0.62], uvScale: [10, 10], doubleSided: true });
 
     // Iconic Front Signboard + Upper Story Windows across 2nd, 3rd & 4th Floors + Rooftop Beacon
     wBox(0, 11.4, 33.42, 6.8, 2.7, 0.16, 'hgpSign', { stretchUV: true, emissive: 0.45 });
@@ -1705,8 +1718,8 @@
         );
       }
     };
-    const hgpDoorLeft = engine.addNode({ pos: [-0.64, 1.28, 33.48] });
-    const hgpDoorRight = engine.addNode({ pos: [0.64, 1.28, 33.48] });
+    const hgpDoorLeft = engine.addNode({ pos: [-0.64, 1.28, 33.48], dynamic: true });
+    const hgpDoorRight = engine.addNode({ pos: [0.64, 1.28, 33.48], dynamic: true });
     [hgpDoorLeft, hgpDoorRight].forEach((leaf) => {
       wBox(0, 0, 0, 1.26, 2.48, 0.05, 'windowGlowGreen', { color: [0.46, 0.56, 0.58], emissive: 0.12, parent: leaf, interactable: hgpDoorInteract });
       wBox(-0.60, 0, 0, 0.06, 2.52, 0.08, 'chromePolished', { parent: leaf, interactable: hgpDoorInteract });
@@ -1745,7 +1758,7 @@
       onInteract: pourIntoHospitalGenerator
     };
     const hGenRoot = engine.addNode({ pos: [-14.8, -0.06, 39.5] });
-    const hGenVibe = engine.addNode({ pos: [0, 0, 0] }, hGenRoot);
+    const hGenVibe = engine.addNode({ pos: [0, 0, 0], dynamic: true }, hGenRoot);
     // Huge Reinforced Concrete Foundation Slab (5.0m x 3.6m)
     wBox(0, 0.14, 0, 4.8, 0.28, 3.6, 'concrete', { color: [0.46, 0.48, 0.46], parent: hGenRoot });
     wBox(0, 0.34, 0, 4.4, 0.16, 3.0, 'metal', { color: [0.14, 0.16, 0.18], parent: hGenRoot });
@@ -1771,7 +1784,7 @@
 
     // --- 4 ELEVATOR REPAIR PARTS (2 Engrenagens, 1 Fiação, 1 Mola) ---
     function spawnElevatorPart(partKey, label, x, y, z, shapeFn) {
-      const pNode = engine.addNode({ pos: [x, y, z] });
+      const pNode = engine.addNode({ pos: [x, y, z], dynamic: true });
       const partInteract = {
         getLabel: () => label,
         onInteract: () => {
@@ -1814,7 +1827,7 @@
     function spawnPickupBattery(type, x, y, z) {
       const tex = type === 'red' ? 'batteryRed' : 'batteryBlue';
       const label = type === 'red' ? '🔋 Pegar Pilha Pro Vermelha (250W)' : '🔋 Pegar Pilha Max Azul (500W)';
-      const bRoot = engine.addNode({ pos: [x, y, z] });
+      const bRoot = engine.addNode({ pos: [x, y, z], dynamic: true });
       const bInter = {
         getLabel: () => label,
         onInteract: () => {
@@ -1834,7 +1847,7 @@
     spawnPickupBattery('blue', 0.0, FH * 2 + 0.88, 46.0); // Pilha Max Azul 2: Hospital Floor 3 gurney
 
     function spawnHospitalFood(x, y, z, label) {
-      const fNode = engine.addNode({ pos: [x, y, z] });
+      const fNode = engine.addNode({ pos: [x, y, z], dynamic: true });
       const fInt = {
         getLabel: () => label,
         onInteract: () => {
@@ -1850,40 +1863,84 @@
     spawnHospitalFood(-4.2, FH * 2 + 0.84, 41.2, '🥪 Pegar Alimento de Emergência (3º Andar HGP)');
 
     // --- 1. HOSPITAL FLOOR 1 DETAILS: Recepção, Consultórios, Leitos ---
-    wBox(0, 0.55, 39.2, 3.0, 1.10, 0.72, 'whitePorcelain', { color: [0.86, 0.88, 0.90], collide: true });
+    wBox(0, 0.55, 39.2, 3.0, 1.10, 0.72, 'whitePorcelain', { color: [0.64, 0.68, 0.70], collide: true });
     wBox(0, 1.12, 39.2, 3.12, 0.06, 0.82, 'woodFurniture', { color: [0.36, 0.28, 0.22] });
     wBox(-0.7, 1.38, 39.2, 0.44, 0.36, 0.06, 'metal', { color: [0.14, 0.16, 0.18] });
-    function buildWaitingBench(bx, bz, rotY, crooked = false) {
-      const b = engine.addNode({ pos: [bx, 0, bz], rot: crooked ? [0.22, rotY, -0.85] : [0, rotY, 0] });
-      wBox(0, 0.38, 0, 1.85, 0.05, 0.06, 'chromePolished', { parent: b });
-      [-0.60, 0, 0.60].forEach((sx) => {
-        wBox(sx, 0.43, 0, 0.46, 0.05, 0.44, 'clothesFabric', { color: [0.20, 0.42, 0.56], parent: b });
-        wBox(sx, 0.68, -0.20, 0.46, 0.46, 0.05, 'clothesFabric', { color: [0.20, 0.42, 0.56], parent: b });
+
+    // Detailed Sculpted 3D Hospital Chair & Multi-Seat Waiting Bench (curved cushion, chrome sled legs & armrests!)
+    const chairSeatMesh = engine.lathe([[0.24, 0.0], [0.25, 0.03], [0.22, 0.058], [0.001, 0.062]], 22, { superExp: 0.36 });
+    const chairBackMesh = engine.lathe([[0.22, 0.0], [0.23, 0.025], [0.20, 0.050], [0.001, 0.055]], 20, { superExp: 0.34 });
+    function addHospitalSeatParts(parentNode, sx, sy, sz, vinylCol) {
+      const seat = engine.addNode({ pos: [sx, sy, sz] }, parentNode);
+      // Upholstered rounded cushion + charcoal shell under-pan
+      engine.addNode({ pos: [0, 0.025, 0], scale: [0.95, 1.0, 0.92], mesh: chairSeatMesh, tex: 'clothesFabric', color: vinylCol }, seat);
+      engine.addNode({ pos: [0, 0.008, 0], scale: [0.98, 0.55, 0.95], mesh: chairSeatMesh, tex: 'metal', color: [0.14, 0.16, 0.17] }, seat);
+      // Curved chrome spine stem + angled ergonomic lumbar backrest pad
+      engine.addNode({ pos: [0, 0.16, -0.21], rot: [-0.14, 0, 0], mesh: engine.cylinder(0.015, 0.018, 0.30, 8), tex: 'chromePolished' }, seat);
+      engine.addNode({ pos: [0, 0.31, -0.22], rot: [Math.PI * 0.46, 0, 0], scale: [0.92, 1.0, 0.82], mesh: chairBackMesh, tex: 'clothesFabric', color: vinylCol }, seat);
+      engine.addNode({ pos: [0, 0.31, -0.238], rot: [Math.PI * 0.46, 0, 0], scale: [0.94, 0.55, 0.84], mesh: chairBackMesh, tex: 'metal', color: [0.14, 0.16, 0.17] }, seat);
+      // Dual curved chrome armrests + padded arm tops
+      [-0.245, 0.245].forEach((ax) => {
+        engine.addNode({ pos: [ax, 0.11, -0.02], mesh: engine.cylinder(0.011, 0.011, 0.18, 8), tex: 'chromePolished' }, seat);
+        engine.addNode({ pos: [ax, 0.20,  0.01], rot: [Math.PI * 0.5, 0, 0], mesh: engine.cylinder(0.014, 0.014, 0.32, 8), tex: 'metal', color: [0.15, 0.16, 0.18] }, seat);
       });
+    }
+    function build3DHospitalChair(cx, cy, cz, rotArr, col = [0.16, 0.36, 0.46]) {
+      const ch = engine.addNode({ pos: [cx, cy, cz], rot: rotArr });
+      // Tubular 4-leg chrome base + cross-braces
+      [[-0.21, -0.19], [0.21, -0.19], [-0.21, 0.19], [0.21, 0.19]].forEach(([lx, lz]) => {
+        engine.addNode({ pos: [lx, 0.21, lz], mesh: engine.cylinder(0.013, 0.011, 0.42, 8), tex: 'chromePolished' }, ch);
+      });
+      wBox(0, 0.15, -0.19, 0.42, 0.018, 0.018, 'chromePolished', { parent: ch });
+      wBox(0, 0.15,  0.19, 0.42, 0.018, 0.018, 'chromePolished', { parent: ch });
+      addHospitalSeatParts(ch, 0, 0.42, 0, col);
+      return ch;
+    }
+    function buildWaitingBench(bx, bz, rotY, crooked = false) {
+      const b = engine.addNode({ pos: [bx, 0.0, bz], rot: crooked ? [0.18, rotY, -0.92] : [0, rotY, 0] });
+      wBox(0, 0.37, -0.04, 1.88, 0.045, 0.06, 'chromePolished', { parent: b });
+      [-0.78, 0.78].forEach((lx) => {
+        engine.addNode({ pos: [lx, 0.185, -0.04], mesh: engine.cylinder(0.022, 0.026, 0.37, 10), tex: 'chromePolished' }, b);
+        wBox(lx, 0.02, -0.02, 0.06, 0.035, 0.48, 'metal', { color: [0.14, 0.16, 0.18], parent: b });
+      });
+      [-0.60, 0, 0.60].forEach((sx) => addHospitalSeatParts(b, sx, 0.40, 0, [0.18, 0.38, 0.50]));
     }
     buildWaitingBench(-3.2, 36.4, Math.PI * 0.5, false);
     buildWaitingBench( 3.2, 36.4, -Math.PI * 0.5, true);
 
-    wBox(-4.4, 1.80, 35.0, 0.18, 3.55, 2.8, 'whitePorcelain', { color: [0.85, 0.88, 0.88], collide: true });
-    wBox(-4.4, 1.80, 40.4, 0.18, 3.55, 4.4, 'whitePorcelain', { color: [0.85, 0.88, 0.88], collide: true });
-    wBox(-7.6, 1.80, 40.6, 6.4,  3.55, 0.18, 'whitePorcelain', { color: [0.85, 0.88, 0.88], collide: true });
-    wBox(-7.6, 1.80, 47.4, 6.4,  3.55, 0.18, 'whitePorcelain', { color: [0.85, 0.88, 0.88], collide: true });
+    // Tipped-over, tumbled & scattered 3D hospital chairs across all 4 floors!
+    build3DHospitalChair(-1.45, 0.24, 35.6, [1.46, 0.62, 0.35], [0.18, 0.36, 0.46]);   // Knocked on side near lobby doors
+    build3DHospitalChair( 1.95, 0.24, 42.6, [-1.48, -0.85, 0.22], [0.18, 0.36, 0.46]); // Fallen in Floor 1 East hallway
+    build3DHospitalChair(-6.90, 0.00, 36.8, [0, 0.55, 0], [0.22, 0.30, 0.38]);          // Desk chair consultório 1
+    build3DHospitalChair(-6.65, 0.24, 43.2, [1.44, 1.15, -0.18], [0.22, 0.30, 0.38]);  // Knocked chair consultório 2
+    build3DHospitalChair(-2.10, FH + 0.24, 38.4, [1.45, -0.42, 0.28], [0.16, 0.38, 0.48]); // Floor 2 tipped chair
+    build3DHospitalChair( 3.45, FH + 0.00, 38.8, [0, 2.35, 0], [0.16, 0.38, 0.48]);        // Floor 2 desk chair
+    build3DHospitalChair( 5.80, FH + 0.24, 43.8, [-1.52, 0.90, -0.15], [0.16, 0.38, 0.48]); // Floor 2 overturned chair
+    build3DHospitalChair( 1.25, FH * 2 + 0.24, 39.5, [1.48, 0.35, 1.10], [0.18, 0.34, 0.44]); // Floor 3 scattered chair
+    build3DHospitalChair(-3.85, FH * 2 + 0.24, 44.6, [-1.46, -1.2, 0.15], [0.18, 0.34, 0.44]); // Floor 3 overturned chair
+    build3DHospitalChair(-2.15, FH * 3 + 0.24, 45.2, [1.45, 0.82, -0.35], [0.22, 0.26, 0.30]); // Floor 4 knocked chair outside OR
+    build3DHospitalChair( 2.85, FH * 3 + 0.24, 49.6, [-1.47, -0.55, 0.25], [0.22, 0.26, 0.30]); // Floor 4 OR chair
+
+    wBox(-4.4, 1.80, 35.0, 0.18, 3.55, 2.8, 'whitePorcelain', { color: [0.62, 0.66, 0.66], collide: true });
+    wBox(-4.4, 1.80, 40.4, 0.18, 3.55, 4.4, 'whitePorcelain', { color: [0.62, 0.66, 0.66], collide: true });
+    wBox(-7.6, 1.80, 40.6, 6.4,  3.55, 0.18, 'whitePorcelain', { color: [0.62, 0.66, 0.66], collide: true });
+    wBox(-7.6, 1.80, 47.4, 6.4,  3.55, 0.18, 'whitePorcelain', { color: [0.62, 0.66, 0.66], collide: true });
     [37.2, 43.8].forEach((cz) => {
       wBox(-7.2, 0.74, cz - 1.4, 1.35, 0.06, 0.68, 'woodFurniture', { collide: true });
       wBox(-9.5, 0.44, cz + 1.0, 0.85, 0.82, 1.95, 'chromePolished', { collide: true });
-      wBox(-9.5, 0.90, cz + 1.0, 0.82, 0.12, 1.92, 'whitePorcelain', { color: [0.90, 0.92, 0.94] });
+      wBox(-9.5, 0.90, cz + 1.0, 0.82, 0.12, 1.92, 'whitePorcelain', { color: [0.68, 0.72, 0.74] });
     });
 
-    wBox(4.4, 1.80, 35.0, 0.18, 3.55, 2.8, 'whitePorcelain', { color: [0.85, 0.88, 0.88], collide: true });
-    wBox(4.4, 1.80, 40.4, 0.18, 3.55, 4.4, 'whitePorcelain', { color: [0.85, 0.88, 0.88], collide: true });
-    wBox(7.6, 1.80, 47.4, 6.4,  3.55, 0.18, 'whitePorcelain', { color: [0.85, 0.88, 0.88], collide: true });
+    wBox(4.4, 1.80, 35.0, 0.18, 3.55, 2.8, 'whitePorcelain', { color: [0.62, 0.66, 0.66], collide: true });
+    wBox(4.4, 1.80, 40.4, 0.18, 3.55, 4.4, 'whitePorcelain', { color: [0.62, 0.66, 0.66], collide: true });
+    wBox(7.6, 1.80, 47.4, 6.4,  3.55, 0.18, 'whitePorcelain', { color: [0.62, 0.66, 0.66], collide: true });
     [35.6, 39.2, 42.6, 45.6].forEach((bz, bi) => {
       const bx = 9.25;
       wBox(bx, 0.38, bz, 1.95, 0.12, 0.92, 'chromePolished', { collide: true });
-      wBox(bx, 0.52, bz, 1.84, 0.16, 0.86, 'whitePorcelain', { color: [0.92, 0.92, 0.94] });
+      wBox(bx, 0.52, bz, 1.84, 0.16, 0.86, 'whitePorcelain', { color: [0.70, 0.72, 0.74] });
       wBox(bx - 0.24, 0.62, bz, 1.24, 0.04, 0.88, 'clothesFabric', { color: bi === 2 ? [0.58, 0.24, 0.24] : [0.30, 0.54, 0.64] });
       engine.addNode({ pos: [bx + 0.72, 0.96, bz + 0.58], mesh: engine.cylinder(0.015, 0.015, 1.92, 8), tex: 'chromePolished' });
-      wBox(bx + 0.57, 1.24, bz - 0.58, 0.02, 0.16, 0.18, 'lampGlow', { color: bi === 1 ? [1.0, 0.22, 0.18] : [0.35, 0.95, 0.65], emissive: 0.75 });
+      wBox(bx + 0.57, 1.24, bz - 0.58, 0.02, 0.16, 0.18, 'lampGlow', { color: bi === 1 ? [1.0, 0.22, 0.18] : [0.35, 0.95, 0.65], emissive: 0.65 });
     });
 
     // --- WAY 1: HOSPITAL ELEVATOR SHAFT + ANIMATED CAB (x in [-10.8..-7.2], z in [48.6..51.6]) ---
@@ -1922,7 +1979,7 @@
       }
     };
 
-    const elevatorCab = engine.addNode({ pos: [-9.0, 0.0, 50.1] });
+    const elevatorCab = engine.addNode({ pos: [-9.0, 0.0, 50.1], dynamic: true });
     wBox(0, 0.04, 0, 3.1, 0.08, 2.7, 'elevatorMetal', { parent: elevatorCab });
     wBox(0, 2.75, 0, 3.1, 0.08, 2.7, 'elevatorMetal', { parent: elevatorCab });
     wBox(0, 2.66, 0, 0.7, 0.04, 0.7, 'lampGlow', { color: [0.88, 0.96, 1.0], emissive: 0.75, parent: elevatorCab });
@@ -1980,45 +2037,85 @@
 
     // FLOOR 4 (y = 10.80): CENTRO CIRÚRGICO + MASSACRE VICTIMS + MONSTER DEVOURING BODY!
     const f4Y = FH * 3;
-    wBox(-3.1, f4Y + 1.80, 47.4, 2.8, 3.55, 0.18, 'whitePorcelain', { color: [0.85, 0.88, 0.88], collide: true });
-    wBox( 3.1, f4Y + 1.80, 47.4, 2.8, 3.55, 0.18, 'whitePorcelain', { color: [0.85, 0.88, 0.88], collide: true });
-    wBox( 0.0, f4Y + 2.66, 47.28, 1.4, 0.18, 0.12, 'lampGlow', { color: [0.95, 0.18, 0.16], emissive: 0.85 });
+    wBox(-3.1, f4Y + 1.80, 47.4, 2.8, 3.55, 0.18, 'whitePorcelain', { color: [0.62, 0.66, 0.66], collide: true });
+    wBox( 3.1, f4Y + 1.80, 47.4, 2.8, 3.55, 0.18, 'whitePorcelain', { color: [0.62, 0.66, 0.66], collide: true });
+    wBox( 0.0, f4Y + 2.66, 47.28, 1.4, 0.18, 0.12, 'lampGlow', { color: [0.95, 0.18, 0.16], emissive: 0.65 });
     engine.addNode({ pos: [0, f4Y + 0.42, 52.0], mesh: engine.cylinder(0.24, 0.30, 0.84, 14), tex: 'chromePolished' });
     wBox(0, f4Y + 0.88, 52.0, 0.82, 0.14, 2.20, 'metal', { color: [0.20, 0.24, 0.26], collide: true });
     wBox(0, f4Y + 0.98, 52.0, 0.78, 0.08, 2.12, 'clothesFabric', { color: [0.16, 0.46, 0.44] });
-    engine.addNode({ pos: [0, f4Y + 2.48, 52.0], mesh: engine.cylinder(0.46, 0.18, 0.16, 16), tex: 'whitePorcelain' });
-    engine.addNode({ pos: [0, f4Y + 2.39, 52.0], mesh: engine.cylinder(0.36, 0.36, 0.03, 16), tex: 'lampGlow', color: [0.90, 0.98, 1.0], emissive: 0.65 });
+    engine.addNode({ pos: [0, f4Y + 2.48, 52.0], mesh: engine.cylinder(0.46, 0.18, 0.16, 16), tex: 'whitePorcelain', color: [0.66, 0.70, 0.72] });
+    engine.addNode({ pos: [0, f4Y + 2.39, 52.0], mesh: engine.cylinder(0.36, 0.36, 0.03, 16), tex: 'lampGlow', color: [0.90, 0.98, 1.0], emissive: 0.42 });
 
-    // Massacre Victims + Blood Pools across Floors 1 & 4 (including the victim the Monster is eating on Floor 4!)
-    function spawnVictimBody(vx, vy, vz, rotY, scrubsTint) {
-      const victim = engine.addNode({ pos: [vx, vy + 0.015, vz], rot: [0, rotY, 0] });
-      wBox(0.05, 0.008, 0.05, 1.75, 0.01, 1.45, 'bloodPool', { stretchUV: true, doubleSided: true, parent: victim });
-      wBox(0, 0.12, 0, 0.42, 0.20, 0.58, 'clothesFabric', { color: scrubsTint, parent: victim });
-      engine.addNode({ pos: [0.06, 0.13, -0.40], mesh: makeSphereMesh(0.115, 10, 8), tex: 'whitePorcelain', color: [0.68, 0.54, 0.48] }, victim);
-      wBox(-0.28, 0.09, -0.18, 0.12, 0.10, 0.52, 'clothesFabric', { color: scrubsTint, rot: [0, 0.55, 0], parent: victim });
-      wBox( 0.26, 0.09,  0.04, 0.12, 0.10, 0.48, 'clothesFabric', { color: scrubsTint, rot: [0, -0.42, 0], parent: victim });
-      wBox(-0.12, 0.10,  0.52, 0.16, 0.12, 0.64, 'clothesFabric', { color: [0.16, 0.18, 0.22], rot: [0, 0.18, 0], parent: victim });
-      wBox( 0.14, 0.10,  0.50, 0.16, 0.12, 0.62, 'clothesFabric', { color: [0.16, 0.18, 0.22], rot: [0, -0.26, 0], parent: victim });
+    // Organic curved multi-lobe volumetric blood puddles + arterial splash droplets (NEVER blocky rectangles!)
+    function makeBloodPuddleMesh(rx, rz, seed) {
+      const segs = 26;
+      const pos = [0, 0, 0], nrm = [0, 1, 0], uv = [0.5, 0.5], idx = [];
+      for (let i = 0; i <= segs; i++) {
+        const a = (i / segs) * Math.PI * 2;
+        const lobe = 0.78 + 0.22 * Math.sin(a * 3 + seed) + 0.14 * Math.cos(a * 5 - seed * 1.7) + 0.08 * Math.sin(a * 7 + seed * 2.3);
+        const vx = Math.cos(a) * rx * lobe;
+        const vz = Math.sin(a) * rz * lobe;
+        pos.push(vx, 0, vz);
+        nrm.push(0, 1, 0);
+        uv.push(0.5 + 0.46 * Math.cos(a) * lobe, 0.5 + 0.46 * Math.sin(a) * lobe);
+        if (i > 0) idx.push(0, i + 1, i);
+      }
+      return engine.customMesh(pos, nrm, uv, idx, [-rx * 1.3, -0.02, -rz * 1.3], [rx * 1.3, 0.02, rz * 1.3]);
     }
-    spawnVictimBody(1.25, 0, 37.6, 0.65, [0.22, 0.46, 0.64]);
-    spawnVictimBody(-2.35, 0, 41.8, -1.15, [0.88, 0.88, 0.90]);
-    spawnVictimBody(0.0, f4Y, 50.8, 0.35, [0.22, 0.46, 0.64]); // 4th floor victim being eaten!
-    [
-      [0.6, 0, 40.2, 1.1, 1.4], [-0.4, 0, 44.5, 0.9, 1.6], [0.0, f4Y, 51.8, 2.2, 2.2], [0.2, f4Y, 48.8, 1.3, 1.5]
-    ].forEach(([bx, by, bz, bw, bd]) => {
-      wBox(bx, by + 0.014, bz, bw, 0.01, bd, 'bloodPool', { stretchUV: true, doubleSided: true });
-    });
+    function spawnBloodPuddle(bx, by, bz, rx, rz, seed = 1.1) {
+      const m = makeBloodPuddleMesh(rx, rz, seed);
+      engine.addNode({ pos: [bx, by + 0.012, bz], mesh: m, tex: 'bloodPool', color: [0.95, 0.85, 0.85], doubleSided: true });
+      // Surrounding arterial splatter droplets
+      for (let di = 0; di < 4; di++) {
+        const ang = seed * 1.9 + di * 1.55;
+        const dist = (0.75 + 0.45 * ((di * 37) % 10) / 10);
+        const dx = Math.cos(ang) * rx * dist;
+        const dz = Math.sin(ang) * rz * dist;
+        const dr = 0.07 + 0.04 * (di % 3);
+        engine.addNode({
+          pos: [bx + dx, by + 0.010, bz + dz],
+          mesh: engine.cylinder(dr, dr * 1.12, 0.004, 10),
+          tex: 'bloodPool',
+          color: [0.78, 0.65, 0.65]
+        });
+      }
+    }
 
-    // Weak Flickering Fluorescent Hospital Lights on ALL 4 Floors!
+    // Realistic Posed 3D Massacre Victims + Organic Blood Puddles across ALL Floors (with Floor 4 Victim being eaten!)
+    function spawnVictimBody(vx, vy, vz, rotY, poseKey) {
+      if (global.CorpseFactory && global.CorpseFactory.spawnCorpse) {
+        global.CorpseFactory.spawnCorpse(engine, poseKey || 'michelleProne', {
+          pos: [vx, vy, vz],
+          rot: [0, rotY, 0],
+          scale: [1, 1, 1]
+        });
+      }
+      spawnBloodPuddle(vx + 0.08, vy, vz + 0.06, 0.82, 0.68, vx + vz);
+    }
+    // 6 Completely Unique Massacre Victims Thrown on the Hospital Floor (Zero Clones!)
+    spawnVictimBody( 1.25, 0,       37.6,  0.65, 'victim_lobby');   // Nurse face-down near Lobby
+    spawnVictimBody(-2.35, 0,       41.8, -1.15, 'victim_hall');    // Tactical security guard slumped in Floor 1 Hall
+    spawnVictimBody( 6.45, 0,       41.4,  1.85, 'victim_ward');    // Patient curled in cream coat on Floor 1 Ward
+    spawnVictimBody( 2.40, FH,      44.2,  2.15, 'victim_floor2');  // Bearded HGP Doctor in white lab coat (Floor 2)
+    spawnVictimBody(-2.80, FH * 2,  46.8, -0.75, 'victim_floor3');  // Paramedic in red jacket & cap (Floor 3)
+    spawnVictimBody( 0.00, f4Y,     50.8,  0.35, 'victim_floor4');  // Clean-shaven civilian victim being eaten (Floor 4)
+
+    [
+      [0.6, 0, 40.2, 0.58, 0.72, 1.3], [-0.4, 0, 44.5, 0.48, 0.85, 2.4],
+      [1.2, FH, 40.8, 0.62, 0.55, 3.1], [-1.8, FH * 2, 42.4, 0.68, 0.58, 4.2],
+      [0.0, f4Y, 51.8, 1.18, 1.05, 5.1], [0.2, f4Y, 48.8, 0.70, 0.82, 6.2]
+    ].forEach(([bx, by, bz, rx, rz, sd]) => spawnBloodPuddle(bx, by, bz, rx, rz, sd));
+
+    // Subtle Dim Flickering Fluorescent Hospital Lights (preventing glare!)
     const hospitalLights = [];
     for (let fl = 0; fl < 4; fl++) {
       const ly = fl * FH + 3.25;
-      const bulb1 = wBox(0, ly + 0.22, 39.0, 1.2, 0.06, 0.16, 'lampGlow', { color: [0.76, 0.90, 0.96], emissive: 0.45 });
-      const l1 = engine.addLight([0, ly, 39.0], [0.58, 0.72, 0.78], 5.6, true);
-      const bulb2 = wBox(0, ly + 0.22, 50.5, 1.2, 0.06, 0.16, 'lampGlow', { color: [0.88, 0.42, 0.40], emissive: 0.40 });
-      const l2 = engine.addLight([0, ly, 50.5], fl === 3 ? [0.76, 0.32, 0.30] : [0.56, 0.70, 0.76], 5.4, true);
-      hospitalLights.push({ light: l1, bulb: bulb1, seed: fl * 3.1 + 0.7, baseRange: 5.6 });
-      hospitalLights.push({ light: l2, bulb: bulb2, seed: fl * 5.7 + 2.3, baseRange: 5.4 });
+      const bulb1 = wBox(0, ly + 0.22, 39.0, 1.2, 0.06, 0.16, 'lampGlow', { color: [0.58, 0.70, 0.74], emissive: 0.34, dynamic: true });
+      const l1 = engine.addLight([0, ly, 39.0], [0.42, 0.52, 0.56], 4.2, true);
+      const bulb2 = wBox(0, ly + 0.22, 50.5, 1.2, 0.06, 0.16, 'lampGlow', { color: [0.72, 0.32, 0.30], emissive: 0.32, dynamic: true });
+      const l2 = engine.addLight([0, ly, 50.5], fl === 3 ? [0.58, 0.24, 0.22] : [0.40, 0.50, 0.54], 4.0, true);
+      hospitalLights.push({ light: l1, bulb: bulb1, seed: fl * 3.1 + 0.7, baseRange: 4.2 });
+      hospitalLights.push({ light: l2, bulb: bulb2, seed: fl * 5.7 + 2.3, baseRange: 4.0 });
     }
 
     // --- 3D MONSTER STARTING ON FLOOR 4 EATING A VICTIM ([-0.65, 10.80, 51.4]) ---
@@ -2029,6 +2126,7 @@
         scale: 1.06,
         visible: true
       });
+      if (state.hospitalMonster && state.hospitalMonster.root) state.hospitalMonster.root.dynamic = true;
     }
 
     function triggerSoundEvent(sx, sy, sz, radius) {
@@ -2048,6 +2146,7 @@
 
     // Updater: 5000W Energy Drain, Giant HGP Tractor Generator, Elevator & Stairs Physics, Flickering Lights, Guarita & Monster AI!
     let timeAcc = 0;
+    let monsterSkinDt = 0;
     function update(dt, loadInfo) {
       timeAcc += dt;
       const clDt = Math.min(0.05, dt);
@@ -2239,15 +2338,228 @@
         visitorChar.update(clDt, { mode: 'idle', npcIdle: true });
       }
 
-      // --- FULL HORROR MONSTER AI (4th Floor Feed -> Sound / Smell >1d unwashed / Light Slow / Flashlight Face Freeze / Shadow Sprint!) ---
+      // --- INTELLIGENT 4-STORY HOSPITAL MONSTER AI + REAL GRAVITY/STAIR PHYSICS + STRICT HOSPITAL BOUNDARY ---
       if (state.hospitalMonster) {
         const ms = state.monsterState;
         const mRoot = state.hospitalMonster.root;
+        const HOSP_MIN_X = -10.22, HOSP_MAX_X = 10.22;
+        const HOSP_MIN_Z = 34.25, HOSP_MAX_Z = 55.72; // Strict limit: main entrance glass doors sit at z=33.48 — monster never leaves hospital!
+        const M_RAD = 0.54;
+
+        const clampHospitalXZ = (x, z) => [
+          Math.max(HOSP_MIN_X, Math.min(HOSP_MAX_X, x)),
+          Math.max(HOSP_MIN_Z, Math.min(HOSP_MAX_Z, z))
+        ];
+
+        const sampleSupportY = (cx, curY, cz) => {
+          if (cx >= 8.02 && cx <= 10.78 && cz >= 48.22 && cz <= 55.78) {
+            let bestY = null, bestDiff = 999;
+            for (let si = 0; si < mainStairFlights.length; si++) {
+              const sf = mainStairFlights[si];
+              const tRamp = Math.max(0, Math.min(1, (cz - sf.z1) / (sf.z2 - sf.z1)));
+              const rY = sf.y0 + tRamp * (sf.y1 - sf.y0);
+              const diff = Math.abs(curY - rY);
+              if (diff < bestDiff) { bestDiff = diff; bestY = rY; }
+            }
+            if (bestY !== null && bestDiff <= 2.35) return bestY;
+          }
+          const fl = Math.max(0, Math.min(3, Math.round(curY / FH)));
+          return fl * FH;
+        };
+
+        const applyVerticalPhysics = (dtSec) => {
+          const [cx, cz] = clampHospitalXZ(mRoot.pos[0], mRoot.pos[2]);
+          mRoot.pos[0] = cx;
+          mRoot.pos[2] = cz;
+          const supY = sampleSupportY(cx, mRoot.pos[1], cz);
+          const dySup = mRoot.pos[1] - supY;
+          if (dySup > 0.025) {
+            ms.velY = Math.max(-18.0, (ms.velY || 0) - 24.0 * dtSec);
+            mRoot.pos[1] += ms.velY * dtSec;
+            if (mRoot.pos[1] <= supY) { mRoot.pos[1] = supY; ms.velY = 0; }
+          } else if (dySup < -0.005) {
+            const lift = Math.min(-dySup, Math.max(0.06, 7.5 * dtSec));
+            mRoot.pos[1] += lift;
+            ms.velY = 0;
+          } else {
+            mRoot.pos[1] = supY;
+            ms.velY = 0;
+          }
+        };
+
+        if (!state._hospNav) {
+          const nodes = [];
+          const edges = {};
+          const addN = (id, x, y, z) => {
+            const idx = nodes.length;
+            nodes.push({ id, x, y, z, fl: Math.round(y / FH) });
+            edges[idx] = [];
+            return idx;
+          };
+          const link = (a, b) => {
+            const na = nodes[a], nb = nodes[b];
+            const w = Math.hypot(nb.x - na.x, (nb.y - na.y) * 1.35, nb.z - na.z);
+            edges[a].push({ to: b, w });
+            edges[b].push({ to: a, w });
+          };
+
+          const f0Door   = addN('f0_door',   0.0,  0, 34.55);
+          const f0LobW   = addN('f0_lobW',  -2.6,  0, 36.8);
+          const f0LobE   = addN('f0_lobE',   2.6,  0, 36.8);
+          const f0RecW   = addN('f0_recW',  -2.4,  0, 39.2);
+          const f0RecE   = addN('f0_recE',   2.4,  0, 39.2);
+          const f0Con1D  = addN('f0_con1D', -4.4,  0, 37.3);
+          const f0Con1   = addN('f0_con1',  -6.8,  0, 37.8);
+          const f0MidC   = addN('f0_midC',   0.0,  0, 43.2);
+          const f0Con2D  = addN('f0_con2D', -4.4,  0, 44.6);
+          const f0Con2   = addN('f0_con2',  -6.8,  0, 44.2);
+          const f0WardD  = addN('f0_wardD',  4.4,  0, 44.8);
+          const f0Ward   = addN('f0_ward',   6.8,  0, 43.2);
+          const f0WardN  = addN('f0_wardN',  6.8,  0, 37.3);
+          const f0RearC  = addN('f0_rearC',  0.0,  0, 48.3);
+          const f0Elev   = addN('f0_elev',  -5.6,  0, 50.1);
+          const f0StPre  = addN('f0_stPre',  6.5,  0, 48.2);
+          link(f0Door, f0LobW); link(f0Door, f0LobE);
+          link(f0LobW, f0RecW); link(f0LobE, f0RecE);
+          link(f0LobW, f0Con1D); link(f0RecW, f0Con1D); link(f0Con1D, f0Con1);
+          link(f0RecW, f0MidC); link(f0RecE, f0MidC);
+          link(f0MidC, f0Con2D); link(f0Con2D, f0Con2);
+          link(f0MidC, f0WardD); link(f0WardD, f0Ward); link(f0Ward, f0WardN); link(f0WardN, f0LobE);
+          link(f0MidC, f0RearC); link(f0RearC, f0Elev); link(f0RearC, f0StPre);
+
+          const stairEntries = [f0StPre];
+          const stairTopLandings = [null];
+          for (let fl = 1; fl <= 2; fl++) {
+            const fy = fl * FH;
+            const cFront = addN(`f${fl}_front`, 0.0,  fy, 36.8);
+            const cWest  = addN(`f${fl}_west`, -6.2,  fy, 41.0);
+            const cMid   = addN(`f${fl}_mid`,   0.0,  fy, 42.6);
+            const cEast  = addN(`f${fl}_east`,  6.4,  fy, 42.6);
+            const cElev  = addN(`f${fl}_elev`, -5.4,  fy, 50.1);
+            const cRear  = addN(`f${fl}_rear`,  0.0,  fy, 50.6);
+            const cStPre = addN(`f${fl}_stPre`, 6.5,  fy, 48.0);
+            const cTopL  = addN(`f${fl}_topL`,  6.8,  fy, 55.2);
+            link(cFront, cMid); link(cFront, cWest); link(cFront, cEast);
+            link(cMid, cWest); link(cMid, cEast);
+            link(cWest, cElev); link(cElev, cRear); link(cMid, cRear);
+            link(cRear, cStPre); link(cEast, cStPre); link(cRear, cTopL);
+            stairEntries[fl] = cStPre;
+            stairTopLandings[fl] = cTopL;
+          }
+
+          const fy3 = 3 * FH;
+          const f3Front = addN('f3_front',  0.0, fy3, 37.8);
+          const f3WestF = addN('f3_westF', -6.2, fy3, 44.0);
+          const f3EastF = addN('f3_eastF',  6.2, fy3, 44.0);
+          const f3Arch  = addN('f3_arch',   0.0, fy3, 47.4);
+          const f3WestR = addN('f3_westR', -5.4, fy3, 50.8);
+          const f3OrW   = addN('f3_orW',   -1.8, fy3, 51.4);
+          const f3OrE   = addN('f3_orE',    2.4, fy3, 51.4);
+          const f3TopL  = addN('f3_topL',   6.8, fy3, 55.2);
+          link(f3Front, f3Arch); link(f3Front, f3WestF); link(f3Front, f3EastF);
+          link(f3WestF, f3WestR); link(f3WestR, f3OrW);
+          link(f3Arch, f3OrW); link(f3Arch, f3OrE);
+          link(f3EastF, f3OrE); link(f3OrE, f3TopL);
+          stairTopLandings[3] = f3TopL;
+
+          for (let fl = 0; fl < 3; fl++) {
+            const fyB = fl * FH, fyT = (fl + 1) * FH;
+            const stBot = addN(`st${fl}_bot`, 9.45, fyB, 48.45);
+            const stMid = addN(`st${fl}_mid`, 9.45, fyB + FH * 0.5, 52.0);
+            const stTop = addN(`st${fl}_top`, 9.45, fyT, 55.45);
+            link(stairEntries[fl], stBot);
+            link(stBot, stMid);
+            link(stMid, stTop);
+            link(stTop, stairTopLandings[fl + 1]);
+          }
+
+          const patrolIds = [f0Door, f0Con2, f0Ward, 16, 24, f3OrW, f3Front]
+            .filter((idx) => idx >= 0 && idx < nodes.length);
+          state._hospNav = { nodes, edges, patrolIds, f0Door };
+        }
+
+        const nav = state._hospNav;
+        const nearestNavNode = (x, y, z) => {
+          const curFl = Math.max(0, Math.min(3, Math.round(y / FH)));
+          let best = 0, bestD = 1e9;
+          for (let i = 0; i < nav.nodes.length; i++) {
+            const n = nav.nodes[i];
+            const flPen = Math.abs(n.y - y) > 1.75 ? 18.0 + Math.abs(n.fl - curFl) * 10.0 : 0;
+            const d = Math.hypot(n.x - x, n.y - y, n.z - z) + flPen;
+            if (d < bestD) { bestD = d; best = i; }
+          }
+          return best;
+        };
+
+        const computeNextWaypoint = (fromPos, goalPos) => {
+          const sIdx = nearestNavNode(fromPos[0], fromPos[1], fromPos[2]);
+          const gIdx = nearestNavNode(goalPos[0], goalPos[1], goalPos[2]);
+          if (sIdx === gIdx) return goalPos;
+
+          const N = nav.nodes.length;
+          const dist = new Float32Array(N).fill(1e9);
+          const prev = new Int16Array(N).fill(-1);
+          const vis = new Uint8Array(N);
+          dist[sIdx] = 0;
+
+          for (let step = 0; step < N; step++) {
+            let u = -1, best = 1e9;
+            for (let i = 0; i < N; i++) {
+              if (!vis[i] && dist[i] < best) { best = dist[i]; u = i; }
+            }
+            if (u === -1 || u === gIdx) break;
+            vis[u] = 1;
+            const adj = nav.edges[u];
+            for (let k = 0; k < adj.length; k++) {
+              const e = adj[k];
+              if (!vis[e.to] && dist[u] + e.w < dist[e.to]) {
+                dist[e.to] = dist[u] + e.w;
+                prev[e.to] = u;
+              }
+            }
+          }
+
+          if (prev[gIdx] === -1) return goalPos;
+          const chain = [];
+          let cur = gIdx;
+          while (cur !== -1) {
+            chain.push(nav.nodes[cur]);
+            cur = prev[cur];
+          }
+          chain.reverse();
+
+          // Advance to furthest same-floor node in path with unobstructed Line of Sight (prevents waypoint oscillation & cuts corners through doorways cleanly!)
+          let chosen = chain.length > 1 ? chain[1] : chain[0];
+          const fEye = [fromPos[0], fromPos[1] + 1.35, fromPos[2]];
+          let foundForward = false;
+          for (let k = Math.min(chain.length - 1, 3); k >= 1; k--) {
+            const nk = chain[k];
+            if (Math.abs(nk.y - fromPos[1]) > 1.9) continue;
+            // Don't skip stairwell nodes horizontally while entering/on stairs
+            if (nk.id.startsWith('st') && Math.hypot(nk.x - fromPos[0], nk.z - fromPos[2]) > 5.5) continue;
+            const nEye = [nk.x, nk.y + 1.35, nk.z];
+            const los = engine.hasLineOfSight ? engine.hasLineOfSight(fEye, nEye) : true;
+            if (los) {
+              chosen = nk;
+              foundForward = true;
+              break;
+            }
+          }
+          if (!foundForward && chain.length > 1) {
+            const c0 = chain[0];
+            const d0 = Math.hypot(c0.x - fromPos[0], c0.z - fromPos[2]);
+            chosen = (d0 > 0.75 && Math.abs(c0.y - fromPos[1]) < 1.35) ? c0 : chain[1];
+          }
+          return [chosen.x, chosen.y, chosen.z];
+        };
+
         if (ms.attackCooldown > 0) ms.attackCooldown = Math.max(0, ms.attackCooldown - clDt);
+        if (ms.lastSeenTimer > 0) ms.lastSeenTimer = Math.max(0, ms.lastSeenTimer - clDt);
         if (ms.soundTimer > 0) {
           ms.soundTimer = Math.max(0, ms.soundTimer - clDt);
           if (ms.soundTimer <= 0) ms.soundTarget = null;
         }
+        const playerInsideHospital = (px >= -10.85 && px <= 10.85 && pz >= 33.42 && pz <= 56.35 && py >= -0.2);
 
         const smelly = !!(loadInfo && loadInfo.unwashed);
         // As soon as anyone reaches Floor 4 (py >= 9.4) or smells unwashed >1 day, creature notices!
@@ -2263,79 +2575,206 @@
 
         if (!ms.hasNoticed) {
           ms.mode = 'feed';
-          state.hospitalMonster.update(clDt, { mode: 'feed' });
+          ms.aiState = 'feed';
+          applyVerticalPhysics(clDt);
+          const mdx = mRoot.pos[0] - px, mdy = mRoot.pos[1] - py, mdz = mRoot.pos[2] - pz;
+          const farAway = (mdx * mdx + mdy * mdy + mdz * mdz) > 784.0;
+          if (farAway) {
+            monsterSkinDt += clDt;
+            if (monsterSkinDt >= 0.16) {
+              state.hospitalMonster.update(monsterSkinDt, { mode: 'feed' });
+              monsterSkinDt = 0;
+            }
+          } else {
+            monsterSkinDt = 0;
+            state.hospitalMonster.update(clDt, { mode: 'feed' });
+          }
         } else {
-          // Check if player's flashlight beam is aimed straight into its face!
+          // Check if player's flashlight beam hits head/upper torso WITHOUT being blocked by a wall or floor slab!
           let paralyzed = false;
           const eye = engine.getEyePos();
           const fwd = engine.getForwardDir();
           const headPos = state.hospitalMonster.getHeadWorldPos();
-          const hdx = headPos[0] - eye[0], hdy = headPos[1] - eye[1], hdz = headPos[2] - eye[2];
-          const hDist = Math.hypot(hdx, hdy, hdz);
+          const torsoPos = [mRoot.pos[0], mRoot.pos[1] + 1.08, mRoot.pos[2]];
           const fPow = (engine.player.flashlightPower !== undefined) ? engine.player.flashlightPower : 1.0;
-          if (engine.player.flashlight && fPow > 0.15 && hDist < 15.0 && Math.abs(hdy) < 2.5) {
-            const dotAim = (fwd[0] * hdx + fwd[1] * hdy + fwd[2] * hdz) / Math.max(0.01, hDist);
-            if (dotAim > 0.90) paralyzed = true;
+          if (engine.player.flashlight && fPow > 0.15) {
+            const aimsAt = (pt) => {
+              const adx = pt[0] - eye[0], ady = pt[1] - eye[1], adz = pt[2] - eye[2];
+              const d = Math.hypot(adx, ady, adz);
+              if (d >= 18.0 || d < 0.05) return false;
+              const dotAim = (fwd[0] * adx + fwd[1] * ady + fwd[2] * adz) / d;
+              if (dotAim <= 0.87) return false;
+              return engine.hasLineOfSight ? engine.hasLineOfSight(eye, pt) : true;
+            };
+            if (aimsAt(headPos) || aimsAt(torsoPos)) {
+              paralyzed = true;
+            }
           }
 
           if (paralyzed) {
             ms.mode = 'paralyzed';
+            applyVerticalPhysics(clDt);
             if (!ms.paralyzedSoundPlayed) {
               ms.paralyzedSoundPlayed = true;
               if (global.SoundEngine.playMonsterSound) global.SoundEngine.playMonsterSound('freeze');
             }
-            mRoot.rot[1] = Math.atan2(px - mRoot.pos[0], pz - mRoot.pos[2]);
+            // Do NOT move or turn mRoot when frozen by flashlight!
             state.hospitalMonster.update(clDt, { mode: 'paralyzed' });
           } else {
             ms.paralyzedSoundPlayed = false;
-            // Determine target: smelly chases player persistently; else sound if active, or player!
-            const useSound = (!smelly && ms.soundTarget && Math.hypot(px - mRoot.pos[0], pz - mRoot.pos[2]) > 9.0);
-            const tPos = useSound ? ms.soundTarget : [px, Math.max(0, py), pz];
             const mx = mRoot.pos[0], my = mRoot.pos[1], mz = mRoot.pos[2];
 
-            // Floor lighting check: under daylight outdoors or near bright enabled light -> SLOW ('stalk'); in shadow -> FAST ('run')!
-            let inLight = !engine.isNight;
-            if (!inLight) {
-              for (let li = 0; li < engine.lights.length; li++) {
-                const lt = engine.lights[li];
-                if (!lt.enabled || lt.range < 4.5) continue;
-                const d2 = (lt.pos[0] - mx) ** 2 + (lt.pos[1] - (my + 1.2)) ** 2 + (lt.pos[2] - mz) ** 2;
-                if (d2 < (lt.range * lt.range * 0.58)) {
-                  inLight = true;
-                  break;
+            // Line-of-sight & close proximity awareness inside the hospital
+            const monsterEyes = [mx, my + 1.48, mz];
+            const playerEyes = [px, Math.max(0, py) + 1.45, pz];
+            const distPlayer3D = Math.hypot(px - mx, py - my, pz - mz);
+            const hasDirectLoS = (distPlayer3D < 24.0) &&
+              (engine.hasLineOfSight ? engine.hasLineOfSight(monsterEyes, playerEyes) : true);
+            const closeHearing = (playerInsideHospital && Math.abs(py - my) < 1.5 && distPlayer3D < 7.5);
+
+            if (playerInsideHospital && (hasDirectLoS || closeHearing || smelly)) {
+              const [cx, cz] = clampHospitalXZ(px, pz);
+              ms.lastKnownPos = [cx, Math.max(0, Math.min(3, Math.round(py / FH))) * FH, cz];
+              ms.lastSeenTimer = 9.0;
+              ms.ambushTimer = 0;
+            }
+
+            // Smart AI State Machine (strictly bounded inside Hospital — never crosses Main Doors!)
+            let finalGoal = null;
+            if (playerInsideHospital && (hasDirectLoS || closeHearing || smelly)) {
+              ms.aiState = 'hunt';
+              const [cx, cz] = clampHospitalXZ(px, pz);
+              finalGoal = [cx, Math.max(0, Math.min(3, Math.round(py / FH))) * FH, cz];
+            } else if (!playerInsideHospital && ms.lastSeenTimer > 0 && pz >= 26.5 && pz < 33.42 && my < 1.8 && mz < 43.0) {
+              // Player stepped outside main doors: stalk up to glass doors & watch them, NEVER crossing z < HOSP_MIN_Z!
+              ms.aiState = 'guard_door';
+              ms.ambushTimer += clDt;
+              if (ms.ambushTimer < 6.5) {
+                finalGoal = [Math.max(-1.05, Math.min(1.05, px)), 0, HOSP_MIN_Z + 0.12];
+              } else {
+                ms.lastSeenTimer = 0;
+                ms.aiState = 'patrol';
+              }
+            } else if (ms.soundTarget && ms.soundTimer > 0 && ms.soundTarget[2] >= 33.0) {
+              ms.aiState = 'investigate';
+              const [sx, sz] = clampHospitalXZ(ms.soundTarget[0], ms.soundTarget[2]);
+              finalGoal = [sx, Math.max(0, Math.min(3, Math.round(ms.soundTarget[1] / FH))) * FH, sz];
+            } else if (ms.lastSeenTimer > 0 && ms.lastKnownPos) {
+              ms.aiState = 'investigate';
+              finalGoal = ms.lastKnownPos;
+              if (Math.hypot(mx - finalGoal[0], mz - finalGoal[2]) < 1.1 && Math.abs(my - finalGoal[1]) < 1.2) {
+                ms.lastSeenTimer = Math.min(ms.lastSeenTimer, 1.0);
+              }
+            } else if (smelly) {
+              ms.aiState = 'guard_door';
+              finalGoal = [0.0, 0.0, HOSP_MIN_Z + 0.15];
+            } else {
+              ms.aiState = 'patrol';
+              const pNode = nav.nodes[nav.patrolIds[ms.patrolIdx % nav.patrolIds.length]];
+              finalGoal = [pNode.x, pNode.y, pNode.z];
+              if (Math.hypot(mx - pNode.x, mz - pNode.z) < 1.25 && Math.abs(my - pNode.y) < 1.2) {
+                ms.patrolWait += clDt;
+                if (ms.patrolWait > 1.4) {
+                  ms.patrolWait = 0;
+                  ms.patrolIdx = (ms.patrolIdx + 1) % nav.patrolIds.length;
                 }
               }
             }
-            const speed = inLight ? 1.55 : 4.55;
-            ms.mode = inLight ? 'stalk' : 'run';
 
-            // Floor-aware waypoint: navigate via Main Stairwell if target is on a different story!
-            let gx = tPos[0], gz = tPos[2], gy = tPos[1];
-            const dY = gy - my;
-            if (Math.abs(dY) > 1.8) {
-              // Route via stairwell center [9.45, 51.8] or descend/ascend vertically cleanly along stair path
-              const distStair = Math.hypot(mx - 9.45, mz - 51.8);
-              if (distStair > 1.8) {
-                gx = 9.45; gz = 51.8;
-              } else {
-                const vyStep = Math.sign(dY) * Math.min(Math.abs(dY), speed * 0.85 * clDt);
-                mRoot.pos[1] += vyStep;
+            // Pick direct unobstructed pursuit on same floor OR 4-story Dijkstra waypoint across doors & stairs
+            const sameFloor = Math.abs(finalGoal[1] - my) < 1.35;
+            const onStairRamp = (mx >= 8.02 && mx <= 10.78 && mz >= 48.22 && mz <= 55.78 && (my % FH) > 0.28);
+            const clearDirect = !onStairRamp && sameFloor &&
+              (engine.hasLineOfSight ? engine.hasLineOfSight(monsterEyes, [finalGoal[0], finalGoal[1] + 1.45, finalGoal[2]]) : true);
+            const waypoint = clearDirect ? finalGoal : computeNextWaypoint([mx, my, mz], finalGoal);
+
+            // Hospital lighting speed check (under bright light -> stalk slowly; in shadow -> sprint!)
+            let inLight = false;
+            for (let li = 0; li < engine.lights.length; li++) {
+              const lt = engine.lights[li];
+              if (!lt.enabled || lt.range < 4.5) continue;
+              const d2 = (lt.pos[0] - mx) ** 2 + (lt.pos[1] - (my + 1.2)) ** 2 + (lt.pos[2] - mz) ** 2;
+              if (d2 < (lt.range * lt.range * 0.58)) {
+                inLight = true;
+                break;
               }
             }
+            const baseSpeed = ms.aiState === 'patrol' ? 2.15 : (inLight ? 1.60 : 4.45);
+            const speed = (ms.aiState === 'guard_door' && Math.hypot(mx - finalGoal[0], mz - finalGoal[2]) < 1.0) ? 0 : baseSpeed;
+            ms.mode = (ms.aiState === 'patrol' || inLight || speed === 0) ? 'stalk' : 'run';
 
-            const dx = gx - mx, dz = gz - mz;
+            const dx = waypoint[0] - mx, dz = waypoint[2] - mz;
             const dHoriz = Math.hypot(dx, dz);
-            if (dHoriz > 0.35) {
+            if (speed > 0 && dHoriz > 0.25) {
               const step = Math.min(dHoriz, speed * clDt);
-              mRoot.pos[0] += (dx / dHoriz) * step;
-              mRoot.pos[2] += (dz / dHoriz) * step;
-              mRoot.rot[1] = Math.atan2(dx, dz);
+              const wallHitsAt = (cx, cy, cz) => {
+                let hits = 0;
+                const cols = engine.colliders || [];
+                for (let ci = 0; ci < cols.length; ci++) {
+                  const c = cols[ci];
+                  const act = (typeof c.active === 'function') ? c.active() : (c.active !== false);
+                  if (!act) continue;
+                  if ((c.maxY - c.minY) < 1.45) continue;
+                  if ((cy + 0.30) > c.maxY || (cy + 1.65) < c.minY) continue;
+                  if ((cx + M_RAD) > c.minX && (cx - M_RAD) < c.maxX && (cz + M_RAD) > c.minZ && (cz - M_RAD) < c.maxZ) {
+                    hits++;
+                  }
+                }
+                if (cx < HOSP_MIN_X || cx > HOSP_MAX_X || cz < HOSP_MIN_Z || cz > HOSP_MAX_Z) hits += 5;
+                return hits;
+              };
+              const baseHits = wallHitsAt(mx, my, mz);
+              const stepX = (dx / dHoriz) * step;
+              const stepZ = (dz / dHoriz) * step;
+              let [nextX, nextZ] = clampHospitalXZ(mx, mz);
+              if (wallHitsAt(mx + stepX, my, mz) <= baseHits) nextX = mx + stepX;
+              if (wallHitsAt(nextX, my, mz + stepZ) <= wallHitsAt(nextX, my, mz)) nextZ = mz + stepZ;
+
+              const moved = Math.hypot(nextX - mx, nextZ - mz);
+              if (moved < step * 0.25) {
+                ms.stuckTimer += clDt;
+                const perpX = -dz / dHoriz, perpZ = dx / dHoriz;
+                const sign = ((Math.floor(timeAcc * 0.7) % 2 === 0) ? 1 : -1);
+                const tryA = [mx + perpX * sign * step * 0.85, mz + perpZ * sign * step * 0.85];
+                const tryB = [mx - perpX * sign * step * 0.85, mz - perpZ * sign * step * 0.85];
+                if (wallHitsAt(tryA[0], my, tryA[1]) <= baseHits) {
+                  nextX = tryA[0]; nextZ = tryA[1];
+                } else if (wallHitsAt(tryB[0], my, tryB[1]) <= baseHits) {
+                  nextX = tryB[0]; nextZ = tryB[1];
+                } else {
+                  const corrDir = Math.abs(mx) > 0.5 ? Math.sign(-mx) : (waypoint[0] >= mx ? 1 : -1);
+                  const steerX = corrDir * step * 0.88;
+                  if (wallHitsAt(mx + steerX, my, mz) <= baseHits) nextX = mx + steerX;
+                }
+              } else {
+                ms.stuckTimer = 0;
+              }
+
+              [nextX, nextZ] = clampHospitalXZ(nextX, nextZ);
+              mRoot.pos[0] = nextX;
+              mRoot.pos[2] = nextZ;
+              const actualDx = nextX - mx, actualDz = nextZ - mz;
+              const faceDx = Math.hypot(actualDx, actualDz) > 0.002 ? actualDx : dx;
+              const faceDz = Math.hypot(actualDx, actualDz) > 0.002 ? actualDz : dz;
+              const desiredYaw = Math.atan2(faceDx, faceDz);
+              let diffYaw = desiredYaw - mRoot.rot[1];
+              while (diffYaw > Math.PI) diffYaw -= Math.PI * 2;
+              while (diffYaw < -Math.PI) diffYaw += Math.PI * 2;
+              mRoot.rot[1] += diffYaw * Math.min(1, clDt * 9.0);
+            } else if (ms.aiState === 'guard_door') {
+              const desiredYaw = Math.atan2(px - mx, pz - mz);
+              let diffYaw = desiredYaw - mRoot.rot[1];
+              while (diffYaw > Math.PI) diffYaw -= Math.PI * 2;
+              while (diffYaw < -Math.PI) diffYaw += Math.PI * 2;
+              mRoot.rot[1] += diffYaw * Math.min(1, clDt * 5.0);
             }
+
+            applyVerticalPhysics(clDt);
             state.hospitalMonster.update(clDt, { mode: ms.mode });
 
-            // Attack player if caught!
+            // Attack only if player is inside the hospital!
             const dPlayer = Math.hypot(px - mRoot.pos[0], pz - mRoot.pos[2]);
-            if (dPlayer < 1.15 && Math.abs(py - mRoot.pos[1]) < 1.4 && ms.attackCooldown <= 0) {
+            if (playerInsideHospital && dPlayer < 1.15 && Math.abs(py - mRoot.pos[1]) < 1.4 && ms.attackCooldown <= 0) {
               ms.attackCooldown = 2.6;
               if (global.SoundEngine.playMonsterSound) global.SoundEngine.playMonsterSound('bite');
               callbacks.onMonsterHit && callbacks.onMonsterHit();

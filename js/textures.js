@@ -1761,26 +1761,38 @@
       addNoise(ctx, w, h, 14);
     }), true);
 
-    // 33. Dark Crimson Blood Pool & Splatter (Hospital Invasion Scene)
+    // 33. Realistic Rich Glossy Crimson Arterial Blood Pool (Hospital Invasion Scene)
     upload('bloodPool', makeCanvas(256, 256, (ctx, w, h) => {
-      ctx.clearRect(0, 0, w, h);
-      ctx.fillStyle = '#2d0607';
+      ctx.fillStyle = '#3c0406';
       ctx.fillRect(0, 0, w, h);
-      const grad = ctx.createRadialGradient(w * 0.5, h * 0.5, 18, w * 0.5, h * 0.5, w * 0.48);
-      grad.addColorStop(0, '#4f0709');
-      grad.addColorStop(0.58, '#380406');
-      grad.addColorStop(1, '#1a0a0a');
+      const grad = ctx.createRadialGradient(w * 0.48, h * 0.46, 10, w * 0.5, h * 0.5, w * 0.52);
+      grad.addColorStop(0, '#720609');
+      grad.addColorStop(0.38, '#550406');
+      grad.addColorStop(0.75, '#340204');
+      grad.addColorStop(1, '#1d0203');
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, w, h);
-      for (let i = 0; i < 24; i++) {
-        const ang = (i / 24) * Math.PI * 2;
-        const r = 46 + (i % 5) * 16;
-        ctx.fillStyle = (i % 2 === 0) ? '#5c090b' : '#2a0304';
+      // Coagulated dark arterial veins & wet glossy surface pockets
+      for (let i = 0; i < 32; i++) {
+        const ang = (i / 32) * Math.PI * 2 + (i % 3) * 0.17;
+        const r = 18 + (i % 7) * 14;
+        const ex = w * 0.5 + Math.cos(ang) * r;
+        const ey = h * 0.5 + Math.sin(ang) * r;
+        ctx.fillStyle = (i % 3 === 0) ? 'rgba(135, 12, 16, 0.42)' : 'rgba(28, 2, 3, 0.55)';
         ctx.beginPath();
-        ctx.ellipse(w * 0.5 + Math.cos(ang) * r, h * 0.5 + Math.sin(ang) * r, 14 + (i % 9), 9 + (i % 7), ang, 0, Math.PI * 2);
+        ctx.ellipse(ex, ey, 16 + (i % 11), 8 + (i % 7), ang, 0, Math.PI * 2);
         ctx.fill();
       }
-      addNoise(ctx, w, h, 8);
+      // Subtle wet specular glints on pooled crimson
+      for (let s = 0; s < 14; s++) {
+        const sx = w * 0.25 + ((s * 67) % 128);
+        const sy = h * 0.25 + ((s * 97) % 128);
+        ctx.fillStyle = 'rgba(195, 58, 56, 0.20)';
+        ctx.beginPath();
+        ctx.ellipse(sx, sy, 5 + (s % 4), 2.5, s * 0.7, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      addNoise(ctx, w, h, 10);
     }), false);
 
     // 34. Clean Clinical Hospital Porcelain Tile (Hospital Geral de Urgência)

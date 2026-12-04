@@ -8,6 +8,7 @@
     attribute vec3 aPos;
     attribute vec3 aNormal;
     attribute vec2 aUV;
+    attribute vec3 aColor;
 
     uniform mat4 uProj;
     uniform mat4 uView;
@@ -16,12 +17,14 @@
     varying vec3 vWorldPos;
     varying vec3 vNormal;
     varying vec2 vUV;
+    varying vec3 vColor;
 
     void main() {
       vec4 wp = uModel * vec4(aPos, 1.0);
       vWorldPos = wp.xyz;
       vNormal = normalize(mat3(uModel) * aNormal);
       vUV = aUV;
+      vColor = aColor;
       gl_Position = uProj * uView * wp;
     }
   `;
@@ -32,6 +35,7 @@
     varying vec3 vWorldPos;
     varying vec3 vNormal;
     varying vec2 vUV;
+    varying vec3 vColor;
 
     uniform sampler2D uTex;
     uniform vec3 uColorTint;
@@ -51,6 +55,7 @@
     uniform vec3 uFlashColor;
 
     #define MAX_LIGHTS 12
+    uniform int uLightCount;
     uniform vec3 uLightPos[MAX_LIGHTS];
     uniform vec3 uLightColor[MAX_LIGHTS];
     uniform float uLightRange[MAX_LIGHTS];
@@ -58,23 +63,23 @@
     void main() {
       vec2 uv = vUV * uUVScale;
       vec4 texSample = texture2D(uTex, uv);
-      vec3 albedo = texSample.rgb * uColorTint;
+      vec3 albedo = texSample.rgb * uColorTint * vColor;
 
       vec3 N = normalize(vNormal);
       vec3 totalLight = uAmbient;
 
       for (int i = 0; i < MAX_LIGHTS; i++) {
+        if (i >= uLightCount) break;
         float range = uLightRange[i];
-        if (range > 0.01) {
-          vec3 Lvec = uLightPos[i] - vWorldPos;
-          float dist = length(Lvec);
-          if (dist < range) {
-            vec3 L = Lvec / max(dist, 0.0001);
-            float att = clamp(1.0 - dist / range, 0.0, 1.0);
-            att = pow(att, 1.40);
-            float diff = max(dot(N, L), 0.28);
-            totalLight += uLightColor[i] * diff * att;
-          }
+        vec3 Lvec = uLightPos[i] - vWorldPos;
+        float distSq = dot(Lvec, Lvec);
+        if (distSq < range * range) {
+          float dist = sqrt(distSq);
+          vec3 L = Lvec / max(dist, 0.0001);
+          float att = clamp(1.0 - dist / range, 0.0, 1.0);
+          att = att * sqrt(att);
+          float diff = max(dot(N, L), 0.28);
+          totalLight += uLightColor[i] * diff * att;
         }
       }
 
@@ -82,31 +87,32 @@
       float flashFogClear = 0.0;
       if (uFlashOn > 0.5) {
         vec3 fVec = vWorldPos - uFlashPos;
-        float fDist = length(fVec);
+        float fDistSq = dot(fVec, fVec);
         float fRange = 38.0;
-        if (fDist < fRange) {
+        if (fDistSq < 1444.0) {
+          float fDist = sqrt(fDistSq);
           vec3 fDir = fVec / max(fDist, 0.0001);
           float cosAng = dot(fDir, normalize(uFlashDir));
           // Wide bright circular core (~12-20 deg) + generous outer spill halo (~32 deg) + lens ring
           float innerCone = smoothstep(0.928, 0.978, cosAng);
           float outerCone = smoothstep(0.848, 0.938, cosAng);
           float lensRing = smoothstep(0.918, 0.930, cosAng) * smoothstep(0.944, 0.930, cosAng) * 0.42;
-          float fAtt = pow(clamp(1.0 - fDist / fRange, 0.0, 1.0), 0.80);
-          float fDiff = max(dot(N, -fDir), 0.52);
-          float beam = (innerCone * 2.25 + outerCone * 0.88 + lensRing) * fAtt * fDiff;
-          totalLight += uFlashColor * (beam * 1.95);
-          flashFogClear = clamp((innerCone * 0.90 + outerCone * 0.52) * fAtt, 0.0, 0.92);
+          float fAtt = clamp(1.0 - fDist / fRange, 0.0, 1.0);
+          fAtt = pow(fAtt, 0.80);
+          float fDiff = max(dot(N, -fDir), 0.44);
+          float beam = (innerCone * 1.45 + outerCone * 0.65 + lensRing * 0.65) * fAtt * fDiff;
+          totalLight += uFlashColor * (beam * 1.18);
+          flashFogClear = clamp((innerCone * 0.88 + outerCone * 0.48) * fAtt, 0.0, 0.90);
         }
       }
 
-      vec3 color = albedo * (totalLight + vec3(uEmissive));
-
-      // Hover highlight disabled so objects never flash when passing the cursor over them
+      vec3 rawLit = albedo * (totalLight + vec3(uEmissive));
+      // Smooth photographic shoulder compression prevents blinding glare on white hospital walls under direct beam
+      vec3 color = rawLit / (vec3(1.0) + rawLit * 0.36);
 
       // Exponential distance fog (flashlight beam clears darkness ahead so you see clearly!)
       float viewDist = length(uCamPos - vWorldPos);
-      float fogFactor = exp(-pow(viewDist * uFogDensity, 1.6));
-      fogFactor = clamp(fogFactor, 0.0, 1.0);
+      float fogFactor = clamp(exp(-pow(viewDist * uFogDensity, 1.6)), 0.0, 1.0);
       fogFactor = mix(fogFactor, 1.0, flashFogClear);
       color = mix(uFogColor, color, fogFactor);
 
@@ -474,28 +480,51 @@
     return uploadMesh(gl, positions, normals, uvs, indices, minB, maxB);
   }
 
-  function uploadMesh(gl, positions, normals, uvs, indices, minB, maxB) {
+  let _nextMeshId = 1;
+  function uploadMesh(gl, positions, normals, uvs, indices, minB, maxB, colors) {
+    const posArr = positions instanceof Float32Array ? positions : new Float32Array(positions);
+    const nrmArr = normals instanceof Float32Array ? normals : new Float32Array(normals);
+    const uvArr  = uvs instanceof Float32Array ? uvs : new Float32Array(uvs);
+    const idxArr = indices instanceof Uint16Array ? indices : new Uint16Array(indices);
+
     const posBuf = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, posBuf);
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(positions), gl.STATIC_DRAW);
+    gl.bufferData(gl.ARRAY_BUFFER, posArr, gl.STATIC_DRAW);
 
     const normBuf = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, normBuf);
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(normals), gl.STATIC_DRAW);
+    gl.bufferData(gl.ARRAY_BUFFER, nrmArr, gl.STATIC_DRAW);
 
     const uvBuf = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, uvBuf);
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(uvs), gl.STATIC_DRAW);
+    gl.bufferData(gl.ARRAY_BUFFER, uvArr, gl.STATIC_DRAW);
+
+    let colorBuf = null;
+    if (colors) {
+      const colArr = colors instanceof Float32Array ? colors : new Float32Array(colors);
+      colorBuf = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, colorBuf);
+      gl.bufferData(gl.ARRAY_BUFFER, colArr, gl.STATIC_DRAW);
+    }
 
     const idxBuf = gl.createBuffer();
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, idxBuf);
-    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(indices), gl.STATIC_DRAW);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idxArr, gl.STATIC_DRAW);
+
+    const cx = (minB[0] + maxB[0]) * 0.5;
+    const cy = (minB[1] + maxB[1]) * 0.5;
+    const cz = (minB[2] + maxB[2]) * 0.5;
+    const radius = Math.hypot(maxB[0] - cx, maxB[1] - cy, maxB[2] - cz) || 0.25;
 
     return {
-      posBuf, normBuf, uvBuf, idxBuf,
-      count: indices.length,
+      _id: _nextMeshId++,
+      posBuf, normBuf, uvBuf, colorBuf, idxBuf,
+      count: idxArr.length,
       min: minB,
-      max: maxB
+      max: maxB,
+      center: [cx, cy, cz],
+      radius,
+      _src: { positions: posArr, normals: nrmArr, uvs: uvArr, indices: idxArr }
     };
   }
 
@@ -513,11 +542,16 @@
       this.visible = opts.visible !== undefined ? opts.visible : true;
       this.noDraw = !!opts.noDraw;
       this.doubleSided = !!opts.doubleSided;
+      this.dynamic = !!opts.dynamic;
+      this.keepNode = !!opts.keepNode;
       this.interactable = opts.interactable || null;
       this.children = [];
       this.parent = null;
       this.localMatrix = M4.identity();
       this.worldMatrix = M4.identity();
+      this._trs = null;
+      this.worldCenter = [0, 0, 0];
+      this.worldRadius = 0;
     }
 
     add(child) {
@@ -526,15 +560,47 @@
       return child;
     }
 
-    updateMatrices(parentWorld) {
-      M4.fromTRS(this.pos, this.rot, this.scale, this.localMatrix);
-      if (parentWorld) {
-        M4.multiply(parentWorld, this.localMatrix, this.worldMatrix);
-      } else {
-        this.worldMatrix.set(this.localMatrix);
+    updateMatrices(parentWorld, parentDirty = false) {
+      const p = this.pos, r = this.rot, s = this.scale;
+      let trsDirty = !this._trs;
+      if (!trsDirty) {
+        const t = this._trs;
+        trsDirty = (
+          t[0] !== p[0] || t[1] !== p[1] || t[2] !== p[2] ||
+          t[3] !== r[0] || t[4] !== r[1] || t[5] !== r[2] ||
+          t[6] !== s[0] || t[7] !== s[1] || t[8] !== s[2]
+        );
+      }
+      if (trsDirty) {
+        if (!this._trs) this._trs = new Float32Array(9);
+        const t = this._trs;
+        t[0] = p[0]; t[1] = p[1]; t[2] = p[2];
+        t[3] = r[0]; t[4] = r[1]; t[5] = r[2];
+        t[6] = s[0]; t[7] = s[1]; t[8] = s[2];
+        M4.fromTRS(p, r, s, this.localMatrix);
+      }
+      const worldDirty = trsDirty || parentDirty;
+      if (worldDirty) {
+        if (parentWorld) {
+          M4.multiply(parentWorld, this.localMatrix, this.worldMatrix);
+        } else {
+          this.worldMatrix.set(this.localMatrix);
+        }
+        if (this.mesh) {
+          const wm = this.worldMatrix;
+          const c = this.mesh.center || [0, 0, 0];
+          this.worldCenter[0] = wm[0] * c[0] + wm[4] * c[1] + wm[8]  * c[2] + wm[12];
+          this.worldCenter[1] = wm[1] * c[0] + wm[5] * c[1] + wm[9]  * c[2] + wm[13];
+          this.worldCenter[2] = wm[2] * c[0] + wm[6] * c[1] + wm[10] * c[2] + wm[14];
+          const sx = Math.hypot(wm[0], wm[1], wm[2]);
+          const sy = Math.hypot(wm[4], wm[5], wm[6]);
+          const sz = Math.hypot(wm[8], wm[9], wm[10]);
+          const maxScale = sx > sy ? (sx > sz ? sx : sz) : (sy > sz ? sy : sz);
+          this.worldRadius = (this.mesh.radius || 1.0) * maxScale;
+        }
       }
       for (let i = 0; i < this.children.length; i++) {
-        this.children[i].updateMatrices(this.worldMatrix);
+        this.children[i].updateMatrices(this.worldMatrix, worldDirty);
       }
     }
   }
@@ -582,6 +648,7 @@
         aPos: gl.getAttribLocation(this.program, 'aPos'),
         aNormal: gl.getAttribLocation(this.program, 'aNormal'),
         aUV: gl.getAttribLocation(this.program, 'aUV'),
+        aColor: gl.getAttribLocation(this.program, 'aColor'),
         uProj: gl.getUniformLocation(this.program, 'uProj'),
         uView: gl.getUniformLocation(this.program, 'uView'),
         uModel: gl.getUniformLocation(this.program, 'uModel'),
@@ -599,8 +666,20 @@
         uFlashOn: gl.getUniformLocation(this.program, 'uFlashOn'),
         uFlashPos: gl.getUniformLocation(this.program, 'uFlashPos'),
         uFlashDir: gl.getUniformLocation(this.program, 'uFlashDir'),
-        uFlashColor: gl.getUniformLocation(this.program, 'uFlashColor')
+        uFlashColor: gl.getUniformLocation(this.program, 'uFlashColor'),
+        uLightCount: gl.getUniformLocation(this.program, 'uLightCount')
       };
+
+      this.cctvEnabled = false;
+      this.tvPos = [-4.5, 0.99, -4.35];
+      this._frameIdx = 0;
+      this._cctvDirty = true;
+      this._frustumPlanes = [
+        new Float32Array(4), new Float32Array(4), new Float32Array(4),
+        new Float32Array(4), new Float32Array(4), new Float32Array(4)
+      ];
+      this._pvMatrix = new Float32Array(16);
+      this._passDrawList = [];
 
       this.lightLocs = [];
       for (let i = 0; i < 12; i++) {
@@ -620,7 +699,7 @@
     }
 
     resize() {
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const dpr = Math.min(window.devicePixelRatio || 1, 1.25);
       const w = Math.max(1, Math.floor(this.canvas.clientWidth * dpr));
       const h = Math.max(1, Math.floor(this.canvas.clientHeight * dpr));
       if (this.canvas.width !== w || this.canvas.height !== h) {
@@ -650,21 +729,26 @@
       return makeTorusMesh(this.gl, majorR, minorR, segsU, segsV, scaleX, scaleZ);
     }
 
-    customMesh(positions, normals, uvs, indices, minB, maxB) {
-      return uploadMesh(this.gl, positions, normals, uvs, indices, minB, maxB);
+    customMesh(positions, normals, uvs, indices, minB, maxB, colors) {
+      return uploadMesh(this.gl, positions, normals, uvs, indices, minB, maxB, colors);
     }
 
     updateMesh(mesh, positions, normals) {
       const gl = this.gl;
       if (!mesh || !gl) return;
       if (positions && mesh.posBuf) {
+        const pArr = positions instanceof Float32Array ? positions : new Float32Array(positions);
         gl.bindBuffer(gl.ARRAY_BUFFER, mesh.posBuf);
-        gl.bufferData(gl.ARRAY_BUFFER, positions instanceof Float32Array ? positions : new Float32Array(positions), gl.DYNAMIC_DRAW || 0x88E8);
+        if (mesh._dynReady && gl.bufferSubData) gl.bufferSubData(gl.ARRAY_BUFFER, 0, pArr);
+        else gl.bufferData(gl.ARRAY_BUFFER, pArr, gl.DYNAMIC_DRAW || 0x88E8);
       }
       if (normals && mesh.normBuf) {
+        const nArr = normals instanceof Float32Array ? normals : new Float32Array(normals);
         gl.bindBuffer(gl.ARRAY_BUFFER, mesh.normBuf);
-        gl.bufferData(gl.ARRAY_BUFFER, normals instanceof Float32Array ? normals : new Float32Array(normals), gl.DYNAMIC_DRAW || 0x88E8);
+        if (mesh._dynReady && gl.bufferSubData) gl.bufferSubData(gl.ARRAY_BUFFER, 0, nArr);
+        else gl.bufferData(gl.ARRAY_BUFFER, nArr, gl.DYNAMIC_DRAW || 0x88E8);
       }
+      mesh._dynReady = true;
     }
 
     createWorld(meta = {}) {
@@ -786,7 +870,189 @@
     }
 
     setCCTVCam(camCfg) {
-      if (this.cctvMonitor) this.cctvMonitor.activeCam = camCfg || null;
+      if (this.cctvMonitor) {
+        if (this.cctvMonitor.activeCam !== (camCfg || null)) this._cctvDirty = true;
+        this.cctvMonitor.activeCam = camCfg || null;
+      }
+    }
+
+    setCCTVEnabled(on) {
+      const next = !!on;
+      if (this.cctvEnabled !== next) {
+        this.cctvEnabled = next;
+        if (next) this._cctvDirty = true;
+      }
+    }
+
+    setTVPosition(x, y, z) {
+      this.tvPos = [x, y, z];
+    }
+
+    bakeStaticGeometry(opts = {}) {
+      const gl = this.gl;
+      const cellXZ = opts.cellXZ || 18;
+      const cellY = opts.cellY || 12;
+      const maxVerts = opts.maxVerts || 52000;
+
+      this.root.updateMatrices(null, true);
+
+      const skipSet = new Set();
+      if (this.handFlashlight) skipSet.add(this.handFlashlight);
+      if (this.mirrorAvatar) skipSet.add(this.mirrorAvatar);
+      if (this.mirrors) {
+        for (let i = 0; i < this.mirrors.length; i++) {
+          if (this.mirrors[i].node) skipSet.add(this.mirrors[i].node);
+        }
+      }
+
+      const buckets = new Map();
+      const mergedNodes = [];
+
+      const visit = (node) => {
+        if (!node || !node.visible || node.dynamic || skipSet.has(node)) return;
+        const canBatchSelf = (
+          node.mesh &&
+          node.mesh._src &&
+          !node.noDraw &&
+          !node.interactable &&
+          !node.keepNode &&
+          node.emissive <= 0.001 &&
+          node.tex !== 'bloodPool' &&
+          !(node.tex === 'ceiling' && Math.abs(node.pos[1] - 3.06) < 0.05) &&
+          !(this.cctvMonitor && node.tex === this.cctvMonitor.texKey)
+        );
+        if (canBatchSelf) {
+          const cx = Math.floor(node.worldCenter[0] / cellXZ);
+          const cy = Math.floor(node.worldCenter[1] / cellY);
+          const cz = Math.floor(node.worldCenter[2] / cellXZ);
+          const key = `${node.tex}|${node.doubleSided ? 1 : 0}|${cx},${cy},${cz}`;
+          let arr = buckets.get(key);
+          if (!arr) {
+            arr = { tex: node.tex, doubleSided: node.doubleSided, nodes: [] };
+            buckets.set(key, arr);
+          }
+          arr.nodes.push(node);
+          mergedNodes.push(node);
+        }
+        for (let i = 0; i < node.children.length; i++) {
+          visit(node.children[i]);
+        }
+      };
+      visit(this.root);
+
+      const batchRoot = new SceneNode({ dynamic: false });
+
+      buckets.forEach((bucket) => {
+        if (bucket.nodes.length < 2) return; // keep singletons intact
+
+        let posOut = [], nrmOut = [], uvOut = [], colOut = [], idxOut = [];
+        let minB = [Infinity, Infinity, Infinity];
+        let maxB = [-Infinity, -Infinity, -Infinity];
+        let vertBase = 0;
+
+        const flushChunk = () => {
+          if (idxOut.length === 0) return;
+          const chunkMesh = uploadMesh(gl, posOut, nrmOut, uvOut, idxOut, minB, maxB, colOut);
+          chunkMesh._src = null; // merged chunk never needs re-merging
+          this.addNode({
+            mesh: chunkMesh,
+            tex: bucket.tex,
+            doubleSided: bucket.doubleSided,
+            color: [1, 1, 1],
+            uvScale: [1, 1]
+          }, batchRoot);
+          posOut = []; nrmOut = []; uvOut = []; colOut = []; idxOut = [];
+          minB = [Infinity, Infinity, Infinity];
+          maxB = [-Infinity, -Infinity, -Infinity];
+          vertBase = 0;
+        };
+
+        for (let ni = 0; ni < bucket.nodes.length; ni++) {
+          const node = bucket.nodes[ni];
+          const src = node.mesh._src;
+          const vCount = src.positions.length / 3;
+          if (vertBase + vCount > maxVerts) {
+            flushChunk();
+          }
+
+          const wm = node.worldMatrix;
+          const a00 = wm[0], a01 = wm[4], a02 = wm[8];
+          const a10 = wm[1], a11 = wm[5], a12 = wm[9];
+          const a20 = wm[2], a21 = wm[6], a22 = wm[10];
+          const tx = wm[12], ty = wm[13], tz = wm[14];
+
+          // Upper-3x3 cofactor matrix (= det * inverse-transpose) handles non-uniform scale normals cleanly!
+          const c00 = a11 * a22 - a12 * a21;
+          const c01 = a12 * a20 - a10 * a22;
+          const c02 = a10 * a21 - a11 * a20;
+          const c10 = a02 * a21 - a01 * a22;
+          const c11 = a00 * a22 - a02 * a20;
+          const c12 = a01 * a20 - a00 * a21;
+          const c20 = a01 * a12 - a02 * a11;
+          const c21 = a02 * a10 - a00 * a12;
+          const c22 = a00 * a11 - a01 * a10;
+
+          const cr = node.color[0], cg = node.color[1], cb = node.color[2];
+          const uvs0 = node.uvScale[0], uvs1 = node.uvScale[1];
+          const sp = src.positions, sn = src.normals, su = src.uvs, si = src.indices;
+
+          for (let v = 0; v < vCount; v++) {
+            const p3 = v * 3;
+            const px = sp[p3], py = sp[p3 + 1], pz = sp[p3 + 2];
+            const wx = a00 * px + a01 * py + a02 * pz + tx;
+            const wy = a10 * px + a11 * py + a12 * pz + ty;
+            const wz = a20 * px + a21 * py + a22 * pz + tz;
+            posOut.push(wx, wy, wz);
+            if (wx < minB[0]) minB[0] = wx;
+            if (wy < minB[1]) minB[1] = wy;
+            if (wz < minB[2]) minB[2] = wz;
+            if (wx > maxB[0]) maxB[0] = wx;
+            if (wy > maxB[1]) maxB[1] = wy;
+            if (wz > maxB[2]) maxB[2] = wz;
+
+            const nx = sn[p3], ny = sn[p3 + 1], nz = sn[p3 + 2];
+            const wnx = c00 * nx + c01 * ny + c02 * nz;
+            const wny = c10 * nx + c11 * ny + c12 * nz;
+            const wnz = c20 * nx + c21 * ny + c22 * nz;
+            const nl = Math.hypot(wnx, wny, wnz) || 1;
+            nrmOut.push(wnx / nl, wny / nl, wnz / nl);
+
+            const u2 = v * 2;
+            uvOut.push(su[u2] * uvs0, su[u2 + 1] * uvs1);
+            colOut.push(cr, cg, cb);
+          }
+
+          for (let k = 0; k < si.length; k++) {
+            idxOut.push(vertBase + si[k]);
+          }
+          vertBase += vCount;
+
+          node.mesh = null;
+          node.noDraw = true;
+        }
+        flushChunk();
+      });
+
+      // Clear source arrays only after ALL shared mesh instances have been merged
+      for (let i = 0; i < mergedNodes.length; i++) {
+        // mesh references on mergedNodes were cleared; singletons keep _src only if small
+      }
+
+      // Prune dead leaf nodes whose meshes were merged so scene traversal stays tiny!
+      const pruneEmpty = (node) => {
+        for (let i = node.children.length - 1; i >= 0; i--) {
+          const ch = node.children[i];
+          pruneEmpty(ch);
+          if (!ch.mesh && ch.children.length === 0 && !ch.interactable && !ch.dynamic && !ch.keepNode) {
+            node.children.splice(i, 1);
+          }
+        }
+      };
+      pruneEmpty(this.root);
+
+      this.root.add(batchRoot);
+      this.root.updateMatrices(null, true);
+      return mergedNodes.length;
     }
 
     addNode(opts, parent) {
@@ -853,6 +1119,48 @@
       }
     }
 
+    hasLineOfSight(fromPos, toPos) {
+      const dx = toPos[0] - fromPos[0];
+      const dy = toPos[1] - fromPos[1];
+      const dz = toPos[2] - fromPos[2];
+      const invX = Math.abs(dx) > 1e-6 ? 1.0 / dx : 1e9;
+      const invY = Math.abs(dy) > 1e-6 ? 1.0 / dy : 1e9;
+      const invZ = Math.abs(dz) > 1e-6 ? 1.0 / dz : 1e9;
+
+      for (let i = 0; i < this.colliders.length; i++) {
+        const c = this.colliders[i];
+        const active = typeof c.active === 'function' ? c.active() : c.active;
+        if (!active) continue;
+        // Block ONLY on real walls / closed doors (height >= 1.45m) or multi-story floor slabs (minY >= 2.0)
+        const h = c.maxY - c.minY;
+        if (h < 1.45 && c.minY < 2.0) continue;
+
+        let tmin = 0.015;
+        let tmax = 0.975;
+
+        const tx1 = (c.minX - fromPos[0]) * invX;
+        const tx2 = (c.maxX - fromPos[0]) * invX;
+        tmin = Math.max(tmin, Math.min(tx1, tx2));
+        tmax = Math.min(tmax, Math.max(tx1, tx2));
+        if (tmax < tmin) continue;
+
+        const ty1 = (c.minY - fromPos[1]) * invY;
+        const ty2 = (c.maxY - fromPos[1]) * invY;
+        tmin = Math.max(tmin, Math.min(ty1, ty2));
+        tmax = Math.min(tmax, Math.max(ty1, ty2));
+        if (tmax < tmin) continue;
+
+        const tz1 = (c.minZ - fromPos[2]) * invZ;
+        const tz2 = (c.maxZ - fromPos[2]) * invZ;
+        tmin = Math.max(tmin, Math.min(tz1, tz2));
+        tmax = Math.min(tmax, Math.max(tz1, tz2));
+        if (tmax >= tmin) {
+          return false; // blocked by solid wall / closed door / floor slab
+        }
+      }
+      return true;
+    }
+
     pickCenterInteractable(maxDist = 3.1) {
       const origin = this.getEyePos();
       const dir = this.getForwardDir();
@@ -862,6 +1170,10 @@
       for (let i = 0; i < this.interactiveNodes.length; i++) {
         const n = this.interactiveNodes[i];
         if (!n.visible || !n.mesh || !n.interactable) continue;
+        const wc = n.worldCenter;
+        const reach = maxDist + (n.worldRadius || 1.5);
+        const dx = wc[0] - origin[0], dy = wc[1] - origin[1], dz = wc[2] - origin[2];
+        if (dx * dx + dy * dy + dz * dz > reach * reach) continue;
         const t = rayIntersectsOBB(origin, dir, n.worldMatrix, n.mesh.min, n.mesh.max);
         if (t !== null && t < bestDist) {
           bestDist = t;
@@ -871,8 +1183,130 @@
       return best;
     }
 
+    _extractFrustum(proj, view) {
+      const pv = this._pvMatrix;
+      M4.multiply(proj, view, pv);
+      const planes = this._frustumPlanes;
+      const setP = (idx, a, b, c, d) => {
+        const l = Math.hypot(a, b, c) || 1;
+        const p = planes[idx];
+        p[0] = a / l; p[1] = b / l; p[2] = c / l; p[3] = d / l;
+      };
+      setP(0, pv[3] + pv[0], pv[7] + pv[4], pv[11] + pv[8],  pv[15] + pv[12]);
+      setP(1, pv[3] - pv[0], pv[7] - pv[4], pv[11] - pv[8],  pv[15] - pv[12]);
+      setP(2, pv[3] + pv[1], pv[7] + pv[5], pv[11] + pv[9],  pv[15] + pv[13]);
+      setP(3, pv[3] - pv[1], pv[7] - pv[5], pv[11] - pv[9],  pv[15] - pv[13]);
+      setP(4, pv[3] + pv[2], pv[7] + pv[6], pv[11] + pv[10], pv[15] + pv[14]);
+      setP(5, pv[3] - pv[2], pv[7] - pv[6], pv[11] - pv[10], pv[15] - pv[14]);
+    }
+
+    _isSphereInFrustum(cx, cy, cz, r, camPos, maxDist) {
+      const dx = cx - camPos[0], dy = cy - camPos[1], dz = cz - camPos[2];
+      const lim = maxDist + r;
+      if (dx * dx + dy * dy + dz * dz > lim * lim) return false;
+      const planes = this._frustumPlanes;
+      for (let i = 0; i < 6; i++) {
+        const p = planes[i];
+        if (p[0] * cx + p[1] * cy + p[2] * cz + p[3] < -r) return false;
+      }
+      return true;
+    }
+
+    _collectVisible(node, camPos, maxDist, out) {
+      if (!node.visible) return;
+      if (node.mesh && !node.noDraw && !(this._skipTexKey && node.tex === this._skipTexKey)) {
+        if (this._isSphereInFrustum(node.worldCenter[0], node.worldCenter[1], node.worldCenter[2], node.worldRadius || 1.0, camPos, maxDist)) {
+          out.push(node);
+        }
+      }
+      for (let i = 0; i < node.children.length; i++) {
+        this._collectVisible(node.children[i], camPos, maxDist, out);
+      }
+    }
+
+    _drawPass(proj, view, camPos, maxDist) {
+      const gl = this.gl;
+      const list = this._passDrawList;
+      list.length = 0;
+      this._extractFrustum(proj, view);
+      this._collectVisible(this.root, camPos, maxDist, list);
+      if (list.length > 1) {
+        list.sort((a, b) => (a.tex !== b.tex ? (a.tex < b.tex ? -1 : 1) : ((a.mesh._id || 0) - (b.mesh._id || 0))));
+      }
+
+      const locs = this.locs;
+      let lastMesh = null;
+      let lastTexKey = null;
+      let lastDoubleSided = null;
+      let colorAttribOn = null;
+
+      gl.activeTexture(gl.TEXTURE0);
+
+      for (let i = 0; i < list.length; i++) {
+        const node = list[i];
+        const m = node.mesh;
+
+        if (m !== lastMesh) {
+          lastMesh = m;
+          gl.bindBuffer(gl.ARRAY_BUFFER, m.posBuf);
+          gl.enableVertexAttribArray(locs.aPos);
+          gl.vertexAttribPointer(locs.aPos, 3, gl.FLOAT, false, 0, 0);
+
+          gl.bindBuffer(gl.ARRAY_BUFFER, m.normBuf);
+          gl.enableVertexAttribArray(locs.aNormal);
+          gl.vertexAttribPointer(locs.aNormal, 3, gl.FLOAT, false, 0, 0);
+
+          gl.bindBuffer(gl.ARRAY_BUFFER, m.uvBuf);
+          gl.enableVertexAttribArray(locs.aUV);
+          gl.vertexAttribPointer(locs.aUV, 2, gl.FLOAT, false, 0, 0);
+
+          if (locs.aColor >= 0) {
+            if (m.colorBuf) {
+              gl.bindBuffer(gl.ARRAY_BUFFER, m.colorBuf);
+              if (colorAttribOn !== true) {
+                gl.enableVertexAttribArray(locs.aColor);
+                colorAttribOn = true;
+              }
+              gl.vertexAttribPointer(locs.aColor, 3, gl.FLOAT, false, 0, 0);
+            } else if (colorAttribOn !== false) {
+              gl.disableVertexAttribArray(locs.aColor);
+              gl.vertexAttrib3f(locs.aColor, 1.0, 1.0, 1.0);
+              colorAttribOn = false;
+            }
+          }
+          gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, m.idxBuf);
+        }
+
+        if (node.tex !== lastTexKey) {
+          lastTexKey = node.tex;
+          gl.bindTexture(gl.TEXTURE_2D, this.textures[node.tex] || this.textures.woodDark);
+        }
+
+        if (node.doubleSided !== lastDoubleSided) {
+          lastDoubleSided = node.doubleSided;
+          if (node.doubleSided) gl.disable(gl.CULL_FACE);
+          else gl.enable(gl.CULL_FACE);
+        }
+
+        gl.uniformMatrix4fv(locs.uModel, false, node.worldMatrix);
+        gl.uniform3fv(locs.uColorTint, node.color);
+        gl.uniform2fv(locs.uUVScale, node.uvScale);
+        gl.uniform1f(locs.uEmissive, node.emissive);
+        gl.uniform1f(locs.uHighlight, 0.0);
+
+        gl.drawElements(gl.TRIANGLES, m.count, gl.UNSIGNED_SHORT, 0);
+      }
+
+      if (lastDoubleSided === true) gl.enable(gl.CULL_FACE);
+      if (colorAttribOn === true && locs.aColor >= 0) {
+        gl.disableVertexAttribArray(locs.aColor);
+        gl.vertexAttrib3f(locs.aColor, 1.0, 1.0, 1.0);
+      }
+    }
+
     render() {
       const gl = this.gl;
+      this._frameIdx++;
       const eye = this.getEyePos();
       const fwd = this.getForwardDir();
 
@@ -895,28 +1329,22 @@
 
       this.root.updateMatrices(null);
 
-      // Hover highlight disabled cleanly so interactables never blink
-      for (let i = 0; i < this.interactiveNodes.length; i++) {
-        this.interactiveNodes[i].highlight = 0;
-      }
-
       const bg = this.isNight ? [0.015, 0.017, 0.022] : [0.045, 0.048, 0.052];
 
       gl.useProgram(this.program);
       gl.uniform1i(this.locs.uTex, 0);
 
-      // Setup shared lights + tactical circular spotlight beam for both passes (scaled by battery power!)
+      // Setup shared lights + tactical circular spotlight beam (scaled by battery power!)
       const activeLights = [];
       const fPow = (this.player.flashlightPower !== undefined) ? Math.max(0, this.player.flashlightPower) : 1.0;
       const flashActuallyLit = !!this.player.flashlight && fPow > 0.02;
       if (flashActuallyLit) {
-        // Immediate wide bounce fill around player + bright projected spotlight uniform
         activeLights.push({
           pos: [eye[0] + fwd[0] * 0.32, eye[1] - 0.10, eye[2] + fwd[2] * 0.32],
           color: this.isNight
-            ? [0.38 * fPow, 0.48 * fPow, 0.42 * fPow]
-            : [0.42 * fPow, 0.40 * fPow, 0.34 * fPow],
-          range: Math.max(1.8, 5.8 * (0.45 + 0.55 * fPow))
+            ? [0.22 * fPow, 0.28 * fPow, 0.25 * fPow]
+            : [0.24 * fPow, 0.23 * fPow, 0.20 * fPow],
+          range: Math.max(1.5, 4.4 * (0.45 + 0.55 * fPow))
         });
         gl.uniform1f(this.locs.uFlashOn, 1.0);
         gl.uniform3f(this.locs.uFlashPos, eye[0] + fwd[0] * 0.16, eye[1] - 0.10, eye[2] + fwd[2] * 0.16);
@@ -930,33 +1358,42 @@
         gl.uniform3f(this.locs.uFlashColor, 0, 0, 0);
       }
 
-      const sortedRoomLights = this.lights
-        .filter((l) => l.enabled)
-        .map((l) => {
-          const dx = l.pos[0] - eye[0];
-          const dy = l.pos[1] - eye[1];
-          const dz = l.pos[2] - eye[2];
-          return { l, d2: dx * dx + dy * dy + dz * dz };
-        })
-        .sort((a, b) => a.d2 - b.d2);
+      const bindTopLights = (refPos, includeFlashFill) => {
+        const candidates = [];
+        for (let i = 0; i < this.lights.length; i++) {
+          const l = this.lights[i];
+          if (!l.enabled) continue;
+          const dx = l.pos[0] - refPos[0];
+          const dy = l.pos[1] - refPos[1];
+          const dz = l.pos[2] - refPos[2];
+          const maxR = l.range + 42.0;
+          const d2 = dx * dx + dy * dy + dz * dz;
+          if (d2 > maxR * maxR) continue;
+          candidates.push({ l, d2 });
+        }
+        candidates.sort((a, b) => a.d2 - b.d2);
 
-      for (let i = 0; i < sortedRoomLights.length && activeLights.length < 12; i++) {
-        activeLights.push(sortedRoomLights[i].l);
-      }
-
-      for (let i = 0; i < 12; i++) {
-        const slot = this.lightLocs[i];
-        if (i < activeLights.length) {
-          const al = activeLights[i];
+        const maxCount = 12;
+        let count = 0;
+        if (includeFlashFill && activeLights.length > 0) {
+          const al = activeLights[0];
+          const slot = this.lightLocs[0];
           gl.uniform3fv(slot.pos, al.pos);
           gl.uniform3fv(slot.color, al.color);
           gl.uniform1f(slot.range, al.range);
-        } else {
-          gl.uniform3f(slot.pos, 0, 0, 0);
-          gl.uniform3f(slot.color, 0, 0, 0);
-          gl.uniform1f(slot.range, 0.0);
+          count = 1;
         }
-      }
+        for (let i = 0; i < candidates.length && count < maxCount; i++, count++) {
+          const al = candidates[i].l;
+          const slot = this.lightLocs[count];
+          gl.uniform3fv(slot.pos, al.pos);
+          gl.uniform3fv(slot.color, al.color);
+          gl.uniform1f(slot.range, al.range);
+        }
+        if (this.locs.uLightCount !== null && this.locs.uLightCount !== undefined) {
+          gl.uniform1i(this.locs.uLightCount, count);
+        }
+      };
 
       const boost = this.worldMeta.ambientBoost || 0;
       const setLightingUniforms = (nightOverride) => {
@@ -973,94 +1410,72 @@
         }
       };
 
-      // --- Pass 0: Real-Time Exterior CCTV Camera Feed to Living Room TV Screen ---
-      if (this.cctvMonitor && this.cctvMonitor.fbo && this.cctvMonitor.activeCam && gl.bindFramebuffer) {
+      // --- Pass 0: Real-Time Exterior CCTV Camera Feed (only when TV ON & near Living Room, ~15fps!) ---
+      const tvdx = eye[0] - this.tvPos[0], tvdy = eye[1] - this.tvPos[1], tvdz = eye[2] - this.tvPos[2];
+      const nearTV = (tvdx * tvdx + tvdy * tvdy + tvdz * tvdz) < 110.0;
+      const shouldRenderCCTV = (
+        this.cctvEnabled &&
+        this.cctvMonitor &&
+        this.cctvMonitor.fbo &&
+        this.cctvMonitor.activeCam &&
+        gl.bindFramebuffer &&
+        nearTV &&
+        (this._cctvDirty || (this._frameIdx % 4 === 0))
+      );
+      if (shouldRenderCCTV) {
+        this._cctvDirty = false;
         const cam = this.cctvMonitor.activeCam;
         const wasHandVis = this.handFlashlight ? this.handFlashlight.visible : false;
         if (this.handFlashlight) this.handFlashlight.visible = false;
 
-        // Bind lights closest to exterior CCTV camera position without player's handheld beam
-        const camLights = this.lights
-          .filter((l) => l.enabled)
-          .map((l) => ({
-            l,
-            d2: (l.pos[0] - cam.pos[0]) ** 2 + (l.pos[1] - cam.pos[1]) ** 2 + (l.pos[2] - cam.pos[2]) ** 2
-          }))
-          .sort((a, b) => a.d2 - b.d2);
-        for (let i = 0; i < 12; i++) {
-          const slot = this.lightLocs[i];
-          if (i < camLights.length) {
-            const al = camLights[i].l;
-            gl.uniform3fv(slot.pos, al.pos);
-            gl.uniform3fv(slot.color, al.color);
-            gl.uniform1f(slot.range, al.range);
-          } else {
-            gl.uniform3f(slot.pos, 0, 0, 0);
-            gl.uniform3f(slot.color, 0, 0, 0);
-            gl.uniform1f(slot.range, 0.0);
-          }
-        }
+        bindTopLights(cam.pos, false);
         gl.uniform1f(this.locs.uFlashOn, 0.0);
         gl.bindFramebuffer(gl.FRAMEBUFFER, this.cctvMonitor.fbo);
         gl.viewport(0, 0, this.cctvMonitor.size, this.cctvMonitor.size);
         gl.clearColor(0.02, 0.025, 0.03, 1.0);
         gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-        const cProj = M4.perspective((cam.fov || 70) * Math.PI / 180, 1.38, 0.25, 65.0);
+        const cProj = M4.perspective((cam.fov || 70) * Math.PI / 180, 1.38, 0.25, 42.0);
         const cView = M4.viewFPS(cam.pos, cam.yaw, cam.pitch);
         gl.uniformMatrix4fv(this.locs.uProj, false, cProj);
         gl.uniformMatrix4fv(this.locs.uView, false, cView);
         gl.uniform3fv(this.locs.uCamPos, cam.pos);
-        // Night-Vision IR camera feed (no WebGL self-feedback, boosted phosphor IR illumination!)
         gl.uniform3f(this.locs.uAmbient, 0.42, 0.46, 0.44);
         gl.uniform3f(this.locs.uFogColor, 0.02, 0.06, 0.03);
         gl.uniform1f(this.locs.uFogDensity, 0.014);
         gl.uniform1f(this.locs.uNightFactor, 0.0);
         gl.uniform1f(this.locs.uNightVision, 1.0);
         this._skipTexKey = this.cctvMonitor.texKey;
-        this.drawNodeRecursive(this.root);
+        this._drawPass(cProj, cView, cam.pos, 42.0);
         this._skipTexKey = null;
         gl.uniform1f(this.locs.uNightVision, 0.0);
         gl.bindFramebuffer(gl.FRAMEBUFFER, null);
 
-        // Restore active lights & player flashlight uniforms for Mirror & Main pass
-        for (let i = 0; i < 12; i++) {
-          const slot = this.lightLocs[i];
-          if (i < activeLights.length) {
-            const al = activeLights[i];
-            gl.uniform3fv(slot.pos, al.pos);
-            gl.uniform3fv(slot.color, al.color);
-            gl.uniform1f(slot.range, al.range);
-          } else {
-            gl.uniform3f(slot.pos, 0, 0, 0);
-            gl.uniform3f(slot.color, 0, 0, 0);
-            gl.uniform1f(slot.range, 0.0);
-          }
-        }
         gl.uniform1f(this.locs.uFlashOn, flashActuallyLit ? 1.0 : 0.0);
         if (this.handFlashlight) this.handFlashlight.visible = wasHandVis;
       } else {
         gl.uniform1f(this.locs.uNightVision, 0.0);
       }
 
-      // --- Pass 1: Real-Time Planar Reflection Mirrors (hide first-person prop so flashlight never floats!) ---
-      if (this.mirrors && this.mirrors.length && gl.bindFramebuffer) {
+      bindTopLights(eye, flashActuallyLit);
+
+      // --- Pass 1: Real-Time Planar Reflection Mirrors (only inside Bathroom + ~30fps!) ---
+      if (this.mirrors && this.mirrors.length && gl.bindFramebuffer && (this._frameIdx % 2 === 0)) {
         const wasHandMirrorVis = this.handFlashlight ? this.handFlashlight.visible : false;
         if (this.handFlashlight) this.handFlashlight.visible = false;
         for (let mi = 0; mi < this.mirrors.length; mi++) {
           const m = this.mirrors[mi];
           if (!m.fbo) continue;
           const distX = eye[0] - m.x;
-          const d2 = distX * distX + (eye[1] - m.y) * (eye[1] - m.y) + (eye[2] - m.z) * (eye[2] - m.z);
-          if (distX <= 0.08 || d2 > 36.0) continue;
+          if (distX <= 0.08 || distX > 3.6) continue;
+          if (Math.abs(eye[2] - m.z) > 2.4 || Math.abs(eye[1] - m.y) > 1.8) continue;
 
-          // Position hidden player reflection avatar at player coords ONLY during mirror pass
           if (this.mirrorAvatar) {
             this.mirrorAvatar.pos[0] = this.player.x;
             this.mirrorAvatar.pos[1] = this.player.y;
             this.mirrorAvatar.pos[2] = this.player.z;
             this.mirrorAvatar.rot[1] = this.player.yaw;
             this.mirrorAvatar.visible = true;
-            this.mirrorAvatar.updateMatrices(this.root.worldMatrix);
+            this.mirrorAvatar.updateMatrices(this.root.worldMatrix, true);
           }
 
           m.node.visible = false;
@@ -1077,16 +1492,16 @@
             (m.y - m.hh) - eye[1],
             (m.y + m.hh) - eye[1],
             near,
-            24.0
+            12.0
           );
           const mView = M4.viewFPS(eyeRef, -Math.PI * 0.5, 0);
 
           gl.uniformMatrix4fv(this.locs.uProj, false, mProj);
           gl.uniformMatrix4fv(this.locs.uView, false, mView);
           gl.uniform3fv(this.locs.uCamPos, eyeRef);
-          setLightingUniforms(0.0); // main pass applies final night grading once!
+          setLightingUniforms(0.0);
 
-          this.drawNodeRecursive(this.root);
+          this._drawPass(mProj, mView, eyeRef, 12.0);
 
           gl.bindFramebuffer(gl.FRAMEBUFFER, null);
           m.node.visible = true;
@@ -1101,7 +1516,8 @@
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 
       const aspect = this.canvas.width / Math.max(1, this.canvas.height);
-      const proj = M4.perspective(66 * Math.PI / 180, aspect, 0.08, 95.0);
+      const maxViewDist = this.isNight ? 66.0 : 85.0;
+      const proj = M4.perspective(66 * Math.PI / 180, aspect, 0.08, maxViewDist);
       const view = M4.viewFPS(eye, this.player.yaw, this.player.pitch);
 
       gl.uniformMatrix4fv(this.locs.uProj, false, proj);
@@ -1109,7 +1525,7 @@
       gl.uniform3fv(this.locs.uCamPos, eye);
       setLightingUniforms();
 
-      this.drawNodeRecursive(this.root);
+      this._drawPass(proj, view, eye, maxViewDist);
     }
 
     drawNodeRecursive(node) {
@@ -1117,35 +1533,27 @@
       if (node.mesh && !node.noDraw && !(this._skipTexKey && node.tex === this._skipTexKey)) {
         const gl = this.gl;
         const m = node.mesh;
-
         gl.bindBuffer(gl.ARRAY_BUFFER, m.posBuf);
         gl.enableVertexAttribArray(this.locs.aPos);
         gl.vertexAttribPointer(this.locs.aPos, 3, gl.FLOAT, false, 0, 0);
-
         gl.bindBuffer(gl.ARRAY_BUFFER, m.normBuf);
         gl.enableVertexAttribArray(this.locs.aNormal);
         gl.vertexAttribPointer(this.locs.aNormal, 3, gl.FLOAT, false, 0, 0);
-
         gl.bindBuffer(gl.ARRAY_BUFFER, m.uvBuf);
         gl.enableVertexAttribArray(this.locs.aUV);
         gl.vertexAttribPointer(this.locs.aUV, 2, gl.FLOAT, false, 0, 0);
-
         gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, m.idxBuf);
-
         gl.activeTexture(gl.TEXTURE0);
         gl.bindTexture(gl.TEXTURE_2D, this.textures[node.tex] || this.textures.woodDark);
-
         gl.uniformMatrix4fv(this.locs.uModel, false, node.worldMatrix);
         gl.uniform3fv(this.locs.uColorTint, node.color);
         gl.uniform2fv(this.locs.uUVScale, node.uvScale);
         gl.uniform1f(this.locs.uEmissive, node.emissive);
-        gl.uniform1f(this.locs.uHighlight, node.highlight);
-
+        gl.uniform1f(this.locs.uHighlight, 0.0);
         if (node.doubleSided) gl.disable(gl.CULL_FACE);
         gl.drawElements(gl.TRIANGLES, m.count, gl.UNSIGNED_SHORT, 0);
         if (node.doubleSided) gl.enable(gl.CULL_FACE);
       }
-
       for (let i = 0; i < node.children.length; i++) {
         this.drawNodeRecursive(node.children[i]);
       }

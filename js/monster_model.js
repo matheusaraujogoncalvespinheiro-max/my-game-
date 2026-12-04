@@ -177,9 +177,10 @@
       pos: opts.pos || [0, 0, 0],
       rot: opts.rot || [0, 0, 0],
       scale: sc,
+      dynamic: true,
       visible: opts.visible !== undefined ? opts.visible : true
     });
-    const baseY = root.pos[1];
+    const modelRoot = engine.addNode({ pos: [0, 0, 0], dynamic: true }, root);
 
     const bodyPos  = new Float32Array(VERT_COUNT * 3),  bodyNrm  = new Float32Array(VERT_COUNT * 3);
     const hairPos  = new Float32Array(HAIR_COUNT * 3),  hairNrm  = new Float32Array(HAIR_COUNT * 3);
@@ -201,59 +202,67 @@
     const bodyNode = engine.addNode({
       pos: [0, 0, 0], mesh: bodyMesh, tex: 'monsterNecromorph',
       color: [0.82, 0.80, 0.78], emissive: 0.025, doubleSided: true, interactable: opts.interactable || null
-    }, root);
+    }, modelRoot);
 
     // Coarse dark bristly hairs ('pelos') along scalp, neck, hunched shoulders & spine
     engine.addNode({
       pos: [0, 0, 0], mesh: hairMesh, tex: 'monsterSkin',
       color: [0.06, 0.07, 0.06], emissive: 0.01, doubleSided: true
-    }, root);
+    }, modelRoot);
 
     // Glowing sunken milky horror eyes visible in the dark
     const eyesNode = engine.addNode({
       pos: [0, 0, 0], mesh: eyeMesh, tex: 'whitePorcelain',
       color: [0.95, 1.0, 0.84], emissive: 0.92
-    }, root);
+    }, modelRoot);
 
     // Gleaming bone fangs framing the macabre wide horror grin
     engine.addNode({
       pos: [0, 0, 0], mesh: teethMesh, tex: 'whitePorcelain',
       color: [0.84, 0.78, 0.65], emissive: 0.14, doubleSided: true
-    }, root);
+    }, modelRoot);
 
     let mTime = 0;
     let phase = 0;
+    let lastMode = '';
 
     function update(dt, uOpts = {}) {
       const mode = uOpts.mode || 'stalk';
+
+      if (mode === 'paralyzed') {
+        // Completely frozen statue under direct flashlight beam — zero motion or rotation!
+        eyesNode.emissive = 0.28;
+        if (lastMode === 'paralyzed') return;
+        lastMode = 'paralyzed';
+        modelRoot.rot[0] = 0;
+        modelRoot.rot[2] = 0;
+        modelRoot.pos[1] = 0;
+        return;
+      }
+
+      lastMode = mode;
       mTime += dt;
 
       if (mode === 'feed') {
         // Hunched forward devouring victim on 4th floor with tearing head/arm lunges!
         phase = 0.08 + Math.sin(mTime * 3.6) * 0.06;
-        root.rot[0] = 0.52 + Math.sin(mTime * 6.2) * 0.08;
-        root.rot[2] = Math.sin(mTime * 2.4) * 0.04;
-        root.pos[1] = baseY - 0.18;
+        modelRoot.rot[0] = 0.52 + Math.sin(mTime * 6.2) * 0.08;
+        modelRoot.rot[2] = Math.sin(mTime * 2.4) * 0.04;
+        modelRoot.pos[1] = -0.18;
         eyesNode.emissive = 0.78;
-      } else if (mode === 'paralyzed') {
-        // Stunned by bright flashlight in the eyes! Shudders violently & freezes in place!
-        root.rot[0] = -0.15;
-        root.rot[2] = Math.sin(mTime * 48.0) * 0.055;
-        root.pos[1] = baseY;
-        eyesNode.emissive = 0.25 + 0.25 * Math.sin(mTime * 22);
       } else if (mode === 'run') {
-        // Fast aggressive shadow sprint! Smooth cyclical stride + lean + footfall pump!
+        // Fast aggressive shadow sprint grounded firmly on the floor!
         phase = (phase + dt * 0.55) % 1.0;
-        root.rot[0] = 0.22 + Math.sin(mTime * 11.5) * 0.04;
-        root.rot[2] = Math.sin(mTime * 5.75) * 0.11;
-        root.pos[1] = baseY + Math.abs(Math.sin(mTime * 11.5)) * 0.095;
+        modelRoot.rot[0] = 0.20 + Math.sin(mTime * 11.5) * 0.035;
+        modelRoot.rot[2] = Math.sin(mTime * 5.75) * 0.09;
+        modelRoot.pos[1] = 0;
         eyesNode.emissive = 0.98;
       } else {
-        // 'stalk': slow creepy forward hunt under bright light (smooth forward cycle, NO awkward reverse ping-pong!)
+        // 'stalk': slow creepy forward hunt grounded cleanly!
         phase = (phase + dt * 0.18) % 1.0;
-        root.rot[0] = 0.06 + Math.sin(mTime * 2.8) * 0.025;
-        root.rot[2] = Math.sin(mTime * 1.9) * 0.035;
-        root.pos[1] = baseY + Math.abs(Math.sin(mTime * 3.8)) * 0.028;
+        modelRoot.rot[0] = 0.06 + Math.sin(mTime * 2.8) * 0.025;
+        modelRoot.rot[2] = Math.sin(mTime * 1.9) * 0.035;
+        modelRoot.pos[1] = 0;
         eyesNode.emissive = 0.85;
       }
 

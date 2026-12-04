@@ -402,7 +402,7 @@
     isHouseLocked: () => house.state.frontDoorLocked,
     onPowerChange: (on) => {
       house.setPowerEnabled(on);
-      if (on) applyTVChannel();
+      applyTVChannel();
     },
     onTalkGateGuy: () => openGateGuyModal(),
     canPickupItem: () => hasBackpackRoom(),
@@ -447,6 +447,7 @@
     }
   });
   if (house.syncChestVisuals) house.syncChestVisuals(chestStorage);
+  if (engine.bakeStaticGeometry) engine.bakeStaticGeometry();
 
   // Character Model Selector (cycles through all 4 rigged 15-bone multiplayer-ready 3D models live!)
   let currentCharIdx = 0;
@@ -693,6 +694,7 @@
     const poweredOn = house.state.powerOn && house.state.tvOn;
     if (!poweredOn) {
       if (engine.setCCTVCam) engine.setCCTVCam(null);
+      if (engine.setCCTVEnabled) engine.setCCTVEnabled(false);
       house.state.tvScreen.tex = 'tvOff';
       house.state.tvScreen.emissive = 0.0;
       house.state.tvLight.enabled = false;
@@ -700,11 +702,13 @@
     }
     if (ch.camIdx >= 0 && cams[ch.camIdx] && engine.setCCTVCam) {
       engine.setCCTVCam(cams[ch.camIdx]);
+      if (engine.setCCTVEnabled) engine.setCCTVEnabled(true);
       house.state.tvScreen.tex = 'tvLiveFeed';
       house.state.tvScreen.emissive = 0.85;
       house.state.tvLight.enabled = true;
     } else {
       if (engine.setCCTVCam) engine.setCCTVCam(null);
+      if (engine.setCCTVEnabled) engine.setCCTVEnabled(false);
       house.state.tvScreen.tex = 'tvAlert';
       house.state.tvScreen.emissive = 0.72;
       house.state.tvLight.enabled = true;
@@ -1080,6 +1084,7 @@
       chestStorage.flashlight = false;
     }
     if (house.syncChestVisuals) house.syncChestVisuals(chestStorage);
+  if (engine.bakeStaticGeometry) engine.bakeStaticGeometry();
     else house.setChestFlashlightVisible(false, slotId);
     updateVitalsAndInventoryUI();
   }
@@ -1103,6 +1108,7 @@
     }
     Sound.playSwitchClick();
     if (house.syncChestVisuals) house.syncChestVisuals(chestStorage);
+  if (engine.bakeStaticGeometry) engine.bakeStaticGeometry();
     updateVitalsAndInventoryUI();
   }
 
@@ -1507,9 +1513,17 @@
     ctx.fill();
   }
 
-  // Main Animation Loop
+  // Main Animation Loop (with cached DOM state & throttled minimap to prevent layout/paint overhead!)
   let lastT = performance.now();
   let stepAccum = 0;
+  let lastFuelStr = '';
+  let lastFuelPct = -1;
+  let lastCanStr = '';
+  let lastPromptStr = '';
+  let lastPromptVis = false;
+  let lastRoomId = '';
+  let lastMinimapMs = 0;
+  let lastMinimapX = -999, lastMinimapZ = -999, lastMinimapYaw = -999;
 
   function tick(now) {
     const dt = Math.min(0.05, (now - lastT) / 1000);
@@ -1711,51 +1725,79 @@
     exterior.update(dt, loadInfo);
     engine.render();
 
-    // Update HUD 5000W Energy bar & Held Jerrycan status live
+    // Update HUD 5000W Energy bar & Held Jerrycan status only when values actually change
     if (fuelFillEl && fuelValEl) {
-      const pct = Math.max(0, Math.min(100, (exterior.state.energy / exterior.state.maxEnergy) * 100));
-      fuelFillEl.style.width = `${Math.round(pct)}%`;
-      fuelFillEl.classList.toggle('low', pct <= 22);
-      fuelValEl.textContent = exterior.state.powerOn
+      const pct = Math.round(Math.max(0, Math.min(100, (exterior.state.energy / exterior.state.maxEnergy) * 100)));
+      const fStr = exterior.state.powerOn
         ? `${Math.round(exterior.state.energy)}W (${exterior.state.currentWatts.toFixed(1)}W)`
         : '0W (OFF)';
+      if (pct !== lastFuelPct) {
+        lastFuelPct = pct;
+        fuelFillEl.style.width = `${pct}%`;
+        fuelFillEl.classList.toggle('low', pct <= 22);
+      }
+      if (fStr !== lastFuelStr) {
+        lastFuelStr = fStr;
+        fuelValEl.textContent = fStr;
+      }
     }
     if (jerrycanStatusEl && exterior.state.heldCan) {
       const can = exterior.state.heldCan;
-      jerrycanStatusEl.classList.remove('filled', 'empty');
-      if (!can.hasCan) {
-        jerrycanStatusEl.textContent = 'Nenhum';
-      } else if (can.fuel > 1) {
-        jerrycanStatusEl.textContent = `Cheio (${Math.round(can.fuel)}%)`;
-        jerrycanStatusEl.classList.add('filled');
-      } else {
-        jerrycanStatusEl.textContent = 'Vazio (0%)';
-        jerrycanStatusEl.classList.add('empty');
+      const cState = !can.hasCan ? 'Nenhum' : (can.fuel > 1 ? `Cheio (${Math.round(can.fuel)}%)` : 'Vazio (0%)');
+      if (cState !== lastCanStr) {
+        lastCanStr = cState;
+        jerrycanStatusEl.classList.remove('filled', 'empty');
+        jerrycanStatusEl.textContent = cState;
+        if (can.hasCan) jerrycanStatusEl.classList.add(can.fuel > 1 ? 'filled' : 'empty');
       }
     }
 
-    // Update raycast interaction prompt
+    // Update raycast interaction prompt only on target/label change
     const reach = activeScene === 'cena2' ? 3.8 : 3.2;
     const hit = (modalOverlay.classList.contains('hidden') && !peepholeActive)
       ? engine.pickCenterInteractable(reach)
       : null;
     engine.hoveredTarget = hit;
     if (hit && hit.interactable) {
-      crosshairEl.classList.add('hovering');
-      promptEl.classList.remove('hidden');
-      promptTextEl.textContent = hit.interactable.getLabel();
-    } else {
+      const lbl = hit.interactable.getLabel();
+      if (!lastPromptVis) {
+        lastPromptVis = true;
+        crosshairEl.classList.add('hovering');
+        promptEl.classList.remove('hidden');
+      }
+      if (lbl !== lastPromptStr) {
+        lastPromptStr = lbl;
+        promptTextEl.textContent = lbl;
+      }
+    } else if (lastPromptVis) {
+      lastPromptVis = false;
+      lastPromptStr = '';
       crosshairEl.classList.remove('hovering');
       promptEl.classList.add('hidden');
     }
 
-    // Room HUD + Minimap
+    // Room HUD + Throttled Minimap (~15fps or when player actually moves/turns)
     if (!peepholeActive) {
       const room = getCurrentRoom();
       if (room) {
-        roomNameEl.textContent = room.name.toUpperCase();
-        pillMap.forEach((btn, id) => btn.classList.toggle('current', id === room.id));
-        drawMinimap(room.id);
+        const roomChanged = room.id !== lastRoomId;
+        if (roomChanged) {
+          lastRoomId = room.id;
+          roomNameEl.textContent = room.name.toUpperCase();
+          pillMap.forEach((btn, id) => btn.classList.toggle('current', id === room.id));
+        }
+        const moved = (
+          Math.abs(engine.player.x - lastMinimapX) > 0.04 ||
+          Math.abs(engine.player.z - lastMinimapZ) > 0.04 ||
+          Math.abs(engine.player.yaw - lastMinimapYaw) > 0.03
+        );
+        if (roomChanged || ((now - lastMinimapMs >= 75) && (moved || now - lastMinimapMs >= 400))) {
+          lastMinimapMs = now;
+          lastMinimapX = engine.player.x;
+          lastMinimapZ = engine.player.z;
+          lastMinimapYaw = engine.player.yaw;
+          drawMinimap(room.id);
+        }
       }
     }
 
