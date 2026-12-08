@@ -32,12 +32,43 @@
       drawerOpen: false,
       chestOpen: false,
       kitchenSinkOn: false,
+      kitchenSinkCabOpen: false,
       flashlightInChest: true,
       switches: [],
+      breakers: {
+        appliances: true,
+        lights: true,
+        cameras: true,
+        bathroom: true
+      },
+      breakerDoorOpen: false,
+      breakerLevers: [],
       hangers: [],
       potinhos: [],
       frontDoorLocked: false,
       frontDoor: null,
+      bathroomDoorLocked: false,
+      bathroomLockBolt: null,
+      bathroomDoor: null,
+      inBathtub: false,
+      showerWashArms: 0,
+      showerWashHead: 0,
+      pcOn: false,
+      pcBooting: false,
+      pcBootTimer: 0,
+      pcScreenTex: null,
+      hasRemoteInHand: false,
+      tvScreenFbo: null,
+      rackPlatesLeft: 3, // Total of ONLY 3 plates in the entire house (starting in dish rack!)
+      heldPlate: null,   // null | 'clean' | 'raw' | 'hot' | 'dirty'
+      tablePlate: null,  // null | 'clean' | 'raw' | 'hot' | 'dirty'
+      mwPlate: null,     // null | 'cooking' | 'hot'
+      sinkPlate: null,   // null | 'dirty' | 'washing'
+      plateState: 'shelf',
+      microwaveOn: false,
+      microwaveTimer: 0,
+      microwaveDoorOpen: false,
+      plateWashTimer: 0,
       powerOn: true,
       lights: {},
       vanityGlobes: []
@@ -186,17 +217,70 @@
             engine.addCollider(centerCoord - thickness * 0.5, centerCoord + thickness * 0.5, seg.from, seg.to, { minY: baseY, maxY: baseY + height, active: true });
           }
         }
+
+        // Architectural 3D Baseboards (Rodapés) & Crown Moldings for grounded realistic walls
+        if (baseY === 0 && isFullHeight && seg.top > 1.8 && tex !== 'concrete' && len > 0.14) {
+          const trimTex = tex === 'tileBath' ? 'concrete' : 'woodDark';
+          const trimCol = tex === 'tileBath' ? [0.42, 0.48, 0.46] : [0.85, 0.78, 0.72];
+          if (axis === 'z') {
+            box(mid, 0.055, centerCoord, len, 0.11, thickness + 0.024, trimTex, { color: trimCol });
+            box(mid, height - 0.032, centerCoord, len, 0.064, thickness + 0.024, trimTex, { color: trimCol });
+          } else {
+            box(centerCoord, 0.055, mid, thickness + 0.024, 0.11, len, trimTex, { color: trimCol });
+            box(centerCoord, height - 0.032, mid, thickness + 0.024, 0.064, len, trimTex, { color: trimCol });
+          }
+        }
       }
     }
 
-    // Helper: build ceiling lamp with balanced, natural room illumination
+    // Shared sculpted 3D Lathe meshes for realistic vintage ceiling pendant lamps & pear-shaped glass bulbs!
+    const lampCanopyMesh = engine.lathe([
+      [0.095, 0.000], [0.092, 0.014], [0.072, 0.026], [0.032, 0.036], [0.016, 0.048]
+    ], 22);
+    const lampCollarMesh = engine.lathe([
+      [0.018, 0.000], [0.028, 0.016], [0.032, 0.038], [0.046, 0.052], [0.034, 0.062]
+    ], 20);
+    const lampShadeMesh = engine.lathe([
+      [0.044, 0.145], [0.078, 0.132], [0.132, 0.098], [0.184, 0.048], [0.212, 0.006], [0.206, 0.000]
+    ], 28);
+    const lampRimMesh = engine.lathe([
+      [0.205, 0.000], [0.216, 0.006], [0.214, 0.014], [0.204, 0.012]
+    ], 28);
+    const lampBulbMesh = engine.lathe([
+      [0.018, 0.095], [0.020, 0.076], [0.034, 0.056], [0.044, 0.036],
+      [0.041, 0.018], [0.026, 0.005], [0.001, 0.000]
+    ], 20);
+
+    // Helper: build realistic 3D vintage pendant ceiling lamp with sculpted canopy, cord, brass collar, flared dome shade & pear bulb
     function buildCeilingLamp(id, x, y, z, color, range, initialOn = true) {
-      box(x, y + 0.14, z, 0.03, 0.28, 0.03, 'metal');
-      const shade = box(x, y, z, 0.26, 0.1, 0.26, 'metal', { color: [0.6, 0.65, 0.6], dynamic: true });
-      const bulb = box(x, y - 0.06, z, 0.12, 0.07, 0.12, 'lampGlow', {
-        emissive: initialOn ? 0.85 : 0.0,
+      const lampRoot = engine.addNode({ pos: [x, y, z] });
+      // Decorative bronze/brass ceiling rosette canopy flush against ceiling
+      engine.addNode({ pos: [0, 0.21, 0], mesh: lampCanopyMesh, tex: 'brassPolished', color: [0.68, 0.56, 0.36] }, lampRoot);
+      // Slender dark braided suspension cord
+      engine.addNode({ pos: [0, 0.145, 0], mesh: engine.cylinder(0.008, 0.008, 0.19, 10), tex: 'metal', color: [0.12, 0.12, 0.13] }, lampRoot);
+      // Turned aged-brass socket collar above dome
+      engine.addNode({ pos: [0, 0.055, 0], mesh: lampCollarMesh, tex: 'brassPolished', color: [0.78, 0.64, 0.40] }, lampRoot);
+      // Sculpted vintage enamel/bronze dome shade (doubleSided so underside reflects warm glow cleanly!)
+      const shade = engine.addNode({
+        pos: [0, -0.055, 0],
+        mesh: lampShadeMesh,
+        tex: 'metal',
+        color: [0.24, 0.28, 0.27],
+        emissive: initialOn ? 0.06 : 0.0,
+        doubleSided: true,
         dynamic: true
-      });
+      }, lampRoot);
+      // Thin polished-brass decorative trim ring on bottom lip of shade
+      engine.addNode({ pos: [0, -0.058, 0], mesh: lampRimMesh, tex: 'brassPolished', color: [0.85, 0.72, 0.44], doubleSided: true }, lampRoot);
+      // Classic pear-shaped glowing tungsten Edison glass bulb tucked naturally inside dome
+      const bulb = engine.addNode({
+        pos: [0, -0.095, 0],
+        mesh: lampBulbMesh,
+        tex: 'lampGlow',
+        color: [1.0, 0.94, 0.78],
+        emissive: initialOn ? 0.92 : 0.0,
+        dynamic: true
+      }, lampRoot);
       const balColor = [color[0] * 1.05, color[1] * 1.05, color[2] * 1.05];
       const balRange = Math.max(range * 1.42, 9.2);
       const light = engine.addLight([x, y - 0.22, z], balColor, balRange, initialOn);
@@ -217,16 +301,13 @@
         const nextOn = !curOn;
         entries.forEach((entry) => {
           entry.on = nextOn;
-          const lit = state.powerOn && nextOn;
-          if (entry.light) entry.light.enabled = lit;
-          if (entry.bulb) entry.bulb.emissive = lit ? 0.85 : 0.0;
-          if (entry.shade && entry.shade.emissive !== undefined && entry === state.lights.bedLamp) {
-            entry.shade.emissive = lit ? 0.30 : 0.0;
-          }
         });
+        applyPowerRules();
         global.SoundEngine.playSwitchClick();
         if (!state.powerOn) {
           callbacks.onSubtitle && callbacks.onSubtitle(`Interruptor (${roomLabel}): cliquei, mas a casa está sem energia do gerador!`);
+        } else if (!state.breakers.lights) {
+          callbacks.onSubtitle && callbacks.onSubtitle(`⚡ Disjuntor LUZES desligado! Ligue-o no Quadro de Disjuntores do corredor.`);
         } else {
           callbacks.onSubtitle && callbacks.onSubtitle(`💡 Luz — ${roomLabel}: ${nextOn ? 'LIGADA' : 'DESLIGADA'}.`);
         }
@@ -273,6 +354,73 @@
     engine.addNode({ pos: [0.048, -0.068, 0.34], rot: [Math.PI * 0.5 - 0.18, -0.20, 0], mesh: engine.cylinder(0.046, 0.056, 0.22, 12), tex: 'clothesFabric', color: sleeveCol }, handFlash.root);
     handFlash.root.visible = false;
     engine.handFlashlight = handFlash.root;
+
+    // Helper: Detailed 3D TV Remote Control Model (sits on Coffee Table OR gripped in left hand when picked up!)
+    function build3DRemote(parent, interactable = null) {
+      const rm = engine.addNode({ pos: [0, 0, 0] }, parent);
+      box(0, 0, 0, 0.060, 0.018, 0.195, 'metal', { color: [0.10, 0.11, 0.13], parent: rm, interactable });
+      box(0, 0.008, -0.02, 0.052, 0.006, 0.145, 'metal', { color: [0.16, 0.17, 0.19], parent: rm, interactable });
+      // Red Power button & glowing IR transmitter bulb at front tip (-Z)
+      box(-0.015, 0.013, -0.072, 0.014, 0.007, 0.014, 'clothesFabric', { color: [0.88, 0.16, 0.12], parent: rm, interactable });
+      const irLed = box(0, 0.002, -0.098, 0.014, 0.010, 0.008, 'lampGlow', { color: [0.95, 0.15, 0.15], emissive: 0.25, parent: rm });
+      // CH+/CH- & directional keypad buttons
+      [-0.014, 0, 0.014].forEach((rx) => {
+        [-0.042, -0.014, 0.014, 0.042].forEach((rz) => {
+          box(rx, 0.013, rz, 0.010, 0.005, 0.012, 'whitePorcelain', { color: [0.78, 0.80, 0.84], parent: rm, interactable });
+        });
+      });
+      return { root: rm, irLed };
+    }
+
+    const handRemote = build3DRemote(null, null);
+    box(-0.012, -0.012, 0.042, 0.040, 0.042, 0.082, 'whitePorcelain', { color: handCol, parent: handRemote.root }); // Left palm
+    box(0.014, 0.012, 0.022, 0.022, 0.020, 0.042, 'whitePorcelain', { color: handCol, rot: [0.25, -0.25, 0], parent: handRemote.root }); // Thumb
+    [-0.010, 0.010, 0.030].forEach((fz) => {
+      box(0.006, -0.024, 0.042 + fz, 0.044, 0.018, 0.016, 'whitePorcelain', { color: handCol, parent: handRemote.root }); // Fingers
+    });
+    engine.addNode({ pos: [-0.020, -0.032, 0.18], rot: [Math.PI * 0.5 - 0.16, 0.18, 0], mesh: engine.cylinder(0.032, 0.044, 0.22, 12), tex: 'clothesFabric', color: sleeveCol }, handRemote.root);
+    engine.addNode({ pos: [-0.044, -0.068, 0.33], rot: [Math.PI * 0.5 - 0.18, 0.20, 0], mesh: engine.cylinder(0.044, 0.054, 0.22, 12), tex: 'clothesFabric', color: sleeveCol }, handRemote.root);
+    handRemote.root.visible = false;
+    engine.handRemote = handRemote.root;
+
+    // Reusable 3D Ceramic Plate + Food (Cold/Hot) + Dirty Stains Builder
+    function buildPlateModel(parent, interactable = null) {
+      const root = engine.addNode({ pos: [0, 0, 0], dynamic: true }, parent);
+      const base = engine.addNode({ pos: [0, 0.012, 0], mesh: engine.cylinder(0.118, 0.086, 0.022, 22), tex: 'porcelainGloss', color: [0.98, 0.98, 1.0], interactable }, root);
+      const rim = engine.addNode({ pos: [0, 0.022, 0], rot: [Math.PI * 0.5, 0, 0], mesh: engine.torus(0.114, 0.008, 22, 10), tex: 'porcelainGloss', color: [0.96, 0.97, 1.0], interactable }, root);
+      const rawFood = engine.addNode({ pos: [0, 0.028, 0], mesh: engine.cylinder(0.068, 0.082, 0.024, 16), tex: 'potinhoLabel', color: [0.78, 0.42, 0.30], visible: false, interactable }, root);
+      const hotFood = engine.addNode({ pos: [0, 0.029, 0], mesh: engine.cylinder(0.070, 0.084, 0.026, 16), tex: 'potinhoLabel', color: [1.0, 0.52, 0.24], emissive: 0.28, visible: false, interactable }, root);
+      const dirtyMarks = box(0, 0.024, 0, 0.13, 0.004, 0.12, 'bloodPool', { color: [0.55, 0.28, 0.18], visible: false, parent: root, interactable });
+      return {
+        root, base, rim, rawFood, hotFood, dirtyMarks,
+        setVisual(mode) {
+          // mode: 'clean' | 'raw' | 'hot' | 'dirty'
+          this.rawFood.visible = mode === 'raw';
+          this.hotFood.visible = mode === 'hot';
+          this.dirtyMarks.visible = mode === 'dirty';
+        }
+      };
+    }
+
+    // 1st-Person Held Plate & Hand attached to Camera
+    const handPlate = buildPlateModel(null, null);
+    box(0.0, -0.022, 0.105, 0.048, 0.030, 0.085, 'whitePorcelain', { color: handCol, parent: handPlate.root });
+    handPlate.root.visible = false;
+    engine.handPlate = handPlate.root;
+
+    // 1st-Person 3D Bathing Arms + Soap Bar & Foam Bubbles for Shower Washing Animation
+    const handBath = engine.addNode({ pos: [0, 0, 0], dynamic: true });
+    [-0.14, 0.14].forEach((sx, si) => {
+      const sideRot = si === 0 ? -0.35 : 0.35;
+      engine.addNode({ pos: [sx * 1.15, -0.06, 0.14], rot: [Math.PI * 0.42, 0, sideRot], mesh: engine.cylinder(0.032, 0.038, 0.24, 12), tex: 'whitePorcelain', color: handCol }, handBath);
+      box(sx * 0.45, 0.01, -0.02, 0.056, 0.032, 0.072, 'whitePorcelain', { color: handCol, parent: handBath }); // Scrubbing hand
+    });
+    box(0.04, 0.022, -0.04, 0.058, 0.022, 0.038, 'porcelainGloss', { color: [0.96, 0.72, 0.80], emissive: 0.15, parent: handBath }); // Soap bar
+    [-0.04, 0.0, 0.05].forEach((bx, bi) => {
+      engine.addNode({ pos: [bx, 0.035, -0.03 + bi * 0.012], mesh: engine.cylinder(0.022, 0.022, 0.018, 12), tex: 'porcelainGloss', color: [0.98, 1.0, 1.0], emissive: 0.28 }, handBath);
+    });
+    handBath.visible = false;
+    engine.handBath = handBath;
 
     // Helper: Bug-Free Elegant Architectural 3D Door (clean pivot, zero clipping, sculpted cylindrical brass hardware & silky spring-damper swing!)
     function buildDoor(cfg) {
@@ -367,9 +515,13 @@
         interactable: {
           getLabel: () => {
             if (doorData.isFront) {
-              if (!engine.isNight && !doorData.open) return `☀ ${cfg.name} (Não pode abrir durante o dia)`;
+              const outsideFront = engine.player && engine.player.z > 5.18;
+              if (!engine.isNight && !doorData.open && !outsideFront) return `☀ ${cfg.name} (Não pode abrir durante o dia)`;
               if (state.frontDoorLocked && !doorData.open) return `🔒 ${cfg.name} (Trancada por dentro)`;
               return doorData.open ? `Fechar ${cfg.name}` : `Abrir ${cfg.name}`;
+            }
+            if (cfg.id === 'bathroom' && state.bathroomDoorLocked && !doorData.open) {
+              return '🔒 Porta do Banheiro (Trancada por dentro)';
             }
             return doorData.open ? `Fechar porta (${cfg.name})` : `Abrir porta (${cfg.name})`;
           },
@@ -378,11 +530,6 @@
               if (!cfg.isFront) {
                 global.SoundEngine.playLockedRattle();
                 callbacks.onSubtitle && callbacks.onSubtitle('🚪 Portas internas só podem ser abertas por dentro da casa.');
-                return;
-              }
-              if (!doorData.open) {
-                global.SoundEngine.playLockedRattle();
-                callbacks.onSubtitle && callbacks.onSubtitle('🚪 Não é possível abrir a porta principal pelo lado de fora.');
                 return;
               }
             }
@@ -399,6 +546,16 @@
                 outsideFront
                   ? '🔒 A porta está trancada por dentro! Não é possível abrir pelo lado de fora.'
                   : '🔒 A porta está trancada por dentro! Destranque o ferrolho ao lado da maçaneta.'
+              );
+              return;
+            }
+            if (cfg.id === 'bathroom' && state.bathroomDoorLocked && !doorData.open) {
+              const insideBath = engine.player && engine.player.x < -1.92;
+              global.SoundEngine.playLockedRattle();
+              callbacks.onSubtitle && callbacks.onSubtitle(
+                insideBath
+                  ? '🔒 Porta do banheiro trancada! Destranque o ferrolho interno ao lado da maçaneta.'
+                  : '🔒 Alguém trancou o banheiro por dentro!'
               );
               return;
             }
@@ -514,6 +671,39 @@
             }
           }
         });
+      } else if (cfg.id === 'bathroom') {
+        const bathLockY = 1.18 - (leafH * 0.5 + 0.006);
+        const lockZ = latchU - 0.03;
+        box(-(thick * 0.5 + 0.009), bathLockY, lockZ, 0.018, 0.085, 0.135, 'metal', { color: [0.22, 0.24, 0.25], parent: leafNode });
+        state.bathroomLockBolt = box(-(thick * 0.5 + 0.022), bathLockY, lockZ, 0.022, 0.032, 0.13, 'chromePolished', {
+          color: [0.45, 0.88, 0.65],
+          parent: leafNode,
+          interactable: {
+            getLabel: () => state.bathroomDoorLocked
+              ? '🔓 Destrancar Ferrolho do Banheiro'
+              : '🔒 Trancar Banheiro por Dentro',
+            onInteract: () => {
+              if (engine.player.x >= -1.85 && !state.bathroomDoorLocked) {
+                global.SoundEngine.playLockedRattle();
+                callbacks.onSubtitle && callbacks.onSubtitle('Entre no banheiro para passar o ferrolho por dentro.');
+                return;
+              }
+              if (!state.bathroomDoorLocked && doorData.open) {
+                doorData.open = false;
+                doorData.targetAngle = 0;
+                global.SoundEngine.playDoorCreak(false, 'wood');
+              }
+              state.bathroomDoorLocked = !state.bathroomDoorLocked;
+              state.bathroomLockBolt.color = state.bathroomDoorLocked ? [0.95, 0.42, 0.35] : [0.45, 0.88, 0.65];
+              global.SoundEngine.playLockedRattle();
+              callbacks.onSubtitle && callbacks.onSubtitle(
+                state.bathroomDoorLocked
+                  ? '🔒 Banheiro TRANCADO por dentro!'
+                  : '🔓 Você destrancou a porta do banheiro.'
+              );
+            }
+          }
+        });
       }
 
       // Dynamic collider when door is closed
@@ -564,21 +754,26 @@
             stretchUV: true,
             interactable: peekAction
           });
-          // Window sill & casing (slim profile so curtains hang cleanly in front without ever clipping!)
-          box(cfg.x, cfg.bottomY - 0.03, cfg.z + inward * 0.02, w + 0.16, 0.055, WT + 0.06, 'woodDark');
-          box(cfg.x, cfg.topY + 0.03, cfg.z, w + 0.14, 0.06, WT + 0.04, 'woodDark');
-          box(cfg.x - w / 2 - 0.03, cy, cfg.z, 0.06, h, WT + 0.04, 'woodDark');
-          box(cfg.x + w / 2 + 0.03, cy, cfg.z, 0.06, h, WT + 0.04, 'woodDark');
-          // Window crossbars (muntins)
-          box(cfg.x, cy, cfg.z, 0.035, h, 0.04, 'woodDark');
-          box(cfg.x, cy, cfg.z, w, 0.035, 0.04, 'woodDark');
         } else {
           box(cfg.x - inward * 0.26, cy, cfg.z, 0.03, h + 0.35, w + 0.4, bTex, {
             emissive: 0.72,
             stretchUV: true,
             interactable: peekAction
           });
-          box(cfg.x + inward * 0.02, cfg.bottomY - 0.03, cfg.z, WT + 0.06, 0.055, w + 0.16, 'woodDark');
+        }
+      }
+
+      // Window sill, casing & muntins for ALL interior windows (including realExterior!)
+      if (!cfg.isShower) {
+        if (cfg.axis === 'z') {
+          box(cfg.x, cfg.bottomY - 0.03, cfg.z + inward * 0.02, w + 0.16, 0.055, WT + 0.05, 'woodDark');
+          box(cfg.x, cfg.topY + 0.03, cfg.z, w + 0.14, 0.06, WT + 0.04, 'woodDark');
+          box(cfg.x - w / 2 - 0.03, cy, cfg.z, 0.06, h, WT + 0.04, 'woodDark');
+          box(cfg.x + w / 2 + 0.03, cy, cfg.z, 0.06, h, WT + 0.04, 'woodDark');
+          box(cfg.x, cy, cfg.z, 0.035, h, 0.04, 'woodDark');
+          box(cfg.x, cy, cfg.z, w, 0.035, 0.04, 'woodDark');
+        } else {
+          box(cfg.x + inward * 0.02, cfg.bottomY - 0.03, cfg.z, WT + 0.05, 0.055, w + 0.16, 'woodDark');
           box(cfg.x, cfg.topY + 0.03, cfg.z, WT + 0.04, 0.06, w + 0.14, 'woodDark');
           box(cfg.x, cy, cfg.z - w / 2 - 0.03, WT + 0.04, h, 0.06, 'woodDark');
           box(cfg.x, cy, cfg.z + w / 2 + 0.03, WT + 0.04, h, 0.06, 'woodDark');
@@ -589,8 +784,8 @@
 
       // Cylindrical Curtain Rod + Decorative Finials + Clean Wall Mounting Brackets
       const rodY = cfg.isShower ? 2.18 : ((cfg.topY || 2.25) + 0.14);
-      // Window rod sits 21cm from wall center (11cm proud of wall face & 6cm clear of window sill!)
-      const rodOff = cfg.isShower ? 0 : (inward * 0.21);
+      // Window rod sits cleanly clear of casing (or closer when cfg.rodOffset is specified, e.g. kitchen sink)
+      const rodOff = cfg.isShower ? 0 : (cfg.rodOffset !== undefined ? cfg.rodOffset : (inward * 0.21));
       const rodLen = cfg.isShower ? (w + 0.08) : (w + 0.26);
       const rodTex = cfg.isShower ? 'chromePolished' : 'metal';
       const rodColor = cfg.isShower ? [0.96, 1.0, 1.0] : [0.22, 0.23, 0.26];
@@ -598,9 +793,10 @@
       const finialMesh = engine.lathe([
         [0.001, -0.024], [0.020, -0.014], [0.024, 0.0], [0.018, 0.016], [0.001, 0.024]
       ], 14);
-      const bracketLen = 0.11;
+      const wallFaceDist = Math.abs(rodOff) - 0.10;
+      const bracketLen = Math.max(0.04, wallFaceDist);
       const bracketMesh = engine.cylinder(0.008, 0.010, bracketLen, 10);
-      const bracketMid = inward * 0.155; // spans cleanly from wall face (0.10) to rod (0.21)
+      const bracketMid = inward * (0.10 + bracketLen * 0.5);
 
       if (cfg.axis === 'z') {
         engine.addNode({ pos: [cfg.x, rodY, cfg.z + rodOff], rot: [0, 0, Math.PI * 0.5], mesh: rodMesh, tex: rodTex, color: rodColor });
@@ -627,8 +823,9 @@
       }
 
       // Black Luxury Pleated Curtain Panels + Independent Non-Squashing Vertical Sliding Rings
-      const cHeight = cfg.isShower ? 1.88 : (h + 0.44);
-      const cY = rodY - cHeight * 0.5 - 0.022;
+      const topYCloth = rodY - 0.022;
+      const cHeight = cfg.isShower ? 1.88 : (cfg.hemBottomY !== undefined ? Math.max(0.45, topYCloth - cfg.hemBottomY) : (h + 0.44));
+      const cY = topYCloth - cHeight * 0.5;
       const startOpen = !!cfg.initialOpen;
       const curtainState = {
         id: cfg.id,
@@ -742,11 +939,11 @@
     // =========================================================================
     // 1. CORREDOR PRINCIPAL (HALLWAY): x in [-1.8, 1.8], z in [-5.0, 5.0]
     // =========================================================================
-    // Hallway Floor split around basement shaft [x: -0.5..0.5, z: -0.1..0.9]
-    box(0, -0.05, 2.95, 3.6, 0.1, 4.1, 'woodFloor', { uvScale: [3, 3] });
-    box(0, -0.05, -2.55, 3.6, 0.1, 4.9, 'woodFloor', { uvScale: [3, 4] });
-    box(-1.15, -0.05, 0.4, 1.3, 0.1, 1.0, 'woodFloor');
-    box( 1.15, -0.05, 0.4, 1.3, 0.1, 1.0, 'woodFloor');
+    // Hallway Floor split cleanly around basement stair shaft [x: -0.54..0.54, z: -0.15..2.25]
+    box(0, -0.05, 3.625, 3.6, 0.1, 2.75, 'woodFloor', { uvScale: [3, 2.5] });
+    box(0, -0.05, -2.575, 3.6, 0.1, 4.85, 'woodFloor', { uvScale: [3, 4] });
+    box(-1.17, -0.05, 1.05, 1.26, 0.1, 2.4, 'woodFloor');
+    box( 1.17, -0.05, 1.05, 1.26, 0.1, 2.4, 'woodFloor');
     // Hallway Ceiling
     box(0, H + 0.05, 0, 3.8, 0.1, 10.4, 'ceiling', { uvScale: [3, 6] });
 
@@ -762,11 +959,11 @@
       { from: -0.55, to: 0.55, bottom: 0.0, top: 2.24 }
     ], 'wallpaperDark');
 
-    // West Hallway Wall (Living Room Door, Bathroom Door, Hallway West Window)
+    // West Hallway Wall (Living Room Door, Bathroom Door, Hallway West Window clear of Bathroom wall!)
     buildWall('x', -1.9, WT, -5.0, 5.0, 0, H, [
       { from: -3.15, to: -2.05, bottom: 0.0,  top: 2.24 }, // Living Room Door
       { from:  1.38, to:  2.42, bottom: 0.0,  top: 2.24 }, // Bathroom Door
-      { from:  3.20, to:  4.40, bottom: 0.85, top: 2.22 }  // Hallway West Window
+      { from:  3.94, to:  4.90, bottom: 0.85, top: 2.22 }  // Hallway West Window (south of bathroom)
     ], 'wallpaperDark');
 
     // East Hallway Wall (Office Door, Kitchen Door, Storage Door)
@@ -784,7 +981,7 @@
     state.frontDoor = frontDoor;
     buildDoor({ id: 'bedroom',  name: 'Quarto',        axis: 'z', x: 0,     z: -5.1, width: 1.08, height: 2.22, hingeSide: -1, swingSign: 1 });
     buildDoor({ id: 'living',   name: 'Sala de Estar', axis: 'x', x: -1.9,  z: -2.6, width: 1.08, height: 2.22, hingeSide: -1, swingSign: -1 });
-    buildDoor({ id: 'bathroom', name: 'Banheiro',      axis: 'x', x: -1.9,  z: 1.9,  width: 1.02, height: 2.22, hingeSide: -1, swingSign: -1 });
+    state.bathroomDoor = buildDoor({ id: 'bathroom', name: 'Banheiro', axis: 'x', x: -1.9, z: 1.9, width: 1.02, height: 2.22, hingeSide: -1, swingSign: -1 });
     buildDoor({ id: 'office',   name: 'Escritório',    axis: 'x', x: 1.9,   z: -2.9, width: 1.08, height: 2.22, hingeSide: -1, swingSign: 1 });
     buildDoor({ id: 'kitchen',  name: 'Cozinha',       axis: 'x', x: 1.9,   z: 1.3,  width: 1.08, height: 2.22, hingeSide: -1, swingSign: 1 });
     buildDoor({ id: 'storage',  name: 'Despensa',      axis: 'x', x: 1.9,   z: 4.35, width: 0.98, height: 2.22, hingeSide: -1, swingSign: 1 });
@@ -800,14 +997,14 @@
     });
     buildWindowWithCurtains({
       id: 'hall-west', name: 'Cortina do Corredor', axis: 'x',
-      x: -1.9, z: 3.8, interiorSide: 1, width: 1.18, bottomY: 0.85, topY: 2.22, doubleCurtain: true, realExterior: true
+      x: -1.9, z: 4.42, interiorSide: 1, width: 0.94, bottomY: 0.85, topY: 2.22, doubleCurtain: false, pullSide: 1, realExterior: true
     });
 
-    // Hallway Rug & Trapdoor to Basement (fixed: can both descend AND close the trapdoor anytime!)
-    const trapPivot = engine.addNode({ pos: [0, -0.01, -0.1], dynamic: true });
-    const trapDoorMesh = engine.box(0.98, 0.05, 0.98, true);
+    // Hallway Rug & Openable Basement Stair Hatch (NO black cover — real open staircase view!)
+    const trapPivot = engine.addNode({ pos: [0, -0.01, -0.15], dynamic: true });
+    const trapDoorMesh = engine.box(1.06, 0.05, 2.38, true);
     engine.addNode({
-      pos: [0, 0, 0.5],
+      pos: [0, 0, 1.19],
       mesh: trapDoorMesh,
       tex: 'trapdoor',
       interactable: {
@@ -815,30 +1012,158 @@
         onInteract: () => {
           state.trapdoorOpen = !state.trapdoorOpen;
           global.SoundEngine.playDoorCreak(state.trapdoorOpen, 'wood');
-          if (callbacks.onNoise) callbacks.onNoise(0, 0.2, 0.4, 24);
+          if (callbacks.onNoise) callbacks.onNoise(0, 0.2, 1.0, 24);
           callbacks.onSubtitle && callbacks.onSubtitle(
             state.trapdoorOpen
-              ? 'O alçapão abriu. Clique na abertura escura no chão para descer ao porão!'
+              ? 'O alçapão abriu! Agora você pode descer andando pelos degraus da escada até o porão.'
               : 'Você fechou o alçapão do porão.'
           );
         }
       }
     }, trapPivot);
-    // Walk-down hatch portal right on the floor opening when trapdoor is open!
-    const trapHolePortal = box(0, -0.03, 0.4, 0.88, 0.04, 0.88, 'metal', {
-      color: [0.02, 0.02, 0.03],
-      visible: false,
-      interactable: {
-        getLabel: () => '🪜 Descer Escada para o Porão',
-        onInteract: () => {
-          if (state.trapdoorOpen && callbacks.onEnterBasement) {
-            callbacks.onEnterBasement();
-          }
-        }
-      }
+    // Floor collider across stair shaft ONLY when trapdoor is CLOSED (zero invisible walls around open hole so player walks/falls cleanly onto stairs from any angle!)
+    engine.addCollider(-0.54, 0.54, -0.15, 2.25, {
+      minY: -0.10, maxY: 0.05,
+      active: () => !state.trapdoorOpen
     });
 
-    const hallwayRug = box(0, 0.025, 0.4, 1.7, 0.02, 2.4, 'rug', {
+    // Hallway 3D Circuit Breaker Panel (Quadro de Distribuição com Portinha e Etiquetas) flush on East Wall (x = 1.775)
+    const breakerRoot = engine.addNode({ pos: [1.775, 1.44, -0.45] });
+    const brkGl = engine.gl;
+    const brkTex = brkGl.createTexture();
+    brkGl.bindTexture(brkGl.TEXTURE_2D, brkTex);
+    brkGl.texParameteri(brkGl.TEXTURE_2D, brkGl.TEXTURE_MIN_FILTER, brkGl.LINEAR);
+    brkGl.texParameteri(brkGl.TEXTURE_2D, brkGl.TEXTURE_MAG_FILTER, brkGl.LINEAR);
+    brkGl.texParameteri(brkGl.TEXTURE_2D, brkGl.TEXTURE_WRAP_S, brkGl.CLAMP_TO_EDGE);
+    brkGl.texParameteri(brkGl.TEXTURE_2D, brkGl.TEXTURE_WRAP_T, brkGl.CLAMP_TO_EDGE);
+    engine.textures.breakerFace = brkTex;
+    const brkCanvas = (typeof document !== 'undefined' && document.createElement) ? document.createElement('canvas') : null;
+    if (brkCanvas) { brkCanvas.width = 512; brkCanvas.height = 512; }
+    const brkCtx = brkCanvas && brkCanvas.getContext ? brkCanvas.getContext('2d') : null;
+
+    // Recessed steel box mounted cleanly in front of interior wall surface (1.79)
+    box(0.010, 0, 0, 0.04, 0.62, 0.50, 'metal', { color: [0.34, 0.37, 0.40], parent: breakerRoot });
+    box(-0.012, 0, 0, 0.012, 0.56, 0.44, 'metal', { color: [0.12, 0.14, 0.16], parent: breakerRoot });
+    box(-0.022,  0.29, 0, 0.028, 0.04, 0.50, 'metal', { color: [0.46, 0.50, 0.54], parent: breakerRoot });
+    box(-0.022, -0.29, 0, 0.028, 0.04, 0.50, 'metal', { color: [0.46, 0.50, 0.54], parent: breakerRoot });
+    box(-0.022, 0, -0.23, 0.028, 0.56, 0.04, 'metal', { color: [0.46, 0.50, 0.54], parent: breakerRoot });
+    box(-0.022, 0,  0.23, 0.028, 0.56, 0.04, 'metal', { color: [0.46, 0.50, 0.54], parent: breakerRoot });
+    box(-0.020, 0, 0, 0.006, 0.52, 0.42, 'breakerFace', { stretchUV: true, emissive: 0.42, parent: breakerRoot });
+
+    // Hinged Metal Breaker Cabinet Door ('Portinha do Disjuntor') on +Z hinge
+    const breakerDoorPivot = engine.addNode({ pos: [-0.040, 0, 0.245], dynamic: true }, breakerRoot);
+    const breakerDoorInteract = {
+      getLabel: () => state.breakerDoorOpen
+        ? '🚪 Fechar Portinha do Disjuntor'
+        : '⚡ Abrir Portinha do Quadro de Disjuntores',
+      onInteract: () => {
+        state.breakerDoorOpen = !state.breakerDoorOpen;
+        global.SoundEngine.playDoorCreak(state.breakerDoorOpen, 'metal');
+      }
+    };
+    box(0, 0, -0.245, 0.016, 0.60, 0.49, 'metal', { color: [0.44, 0.48, 0.50], parent: breakerDoorPivot, interactable: breakerDoorInteract });
+    box(-0.010, 0, -0.245, 0.006, 0.48, 0.37, 'metal', { color: [0.36, 0.40, 0.43], parent: breakerDoorPivot, interactable: breakerDoorInteract });
+    box(-0.014, 0.12, -0.245, 0.004, 0.09, 0.18, 'clothesFabric', { color: [0.90, 0.68, 0.14], parent: breakerDoorPivot, interactable: breakerDoorInteract }); // Warning label
+    box(-0.018, 0, -0.44, 0.018, 0.10, 0.028, 'chromePolished', { parent: breakerDoorPivot, interactable: breakerDoorInteract }); // Door latch handle
+
+    const breakerDefs = [
+      { key: 'appliances', title: 'ELETRODOMÉSTICOS', sub: 'TV • Geladeira • PC',   label: 'Eletrodomésticos (TV / Geladeira / PC)', y:  0.125 },
+      { key: 'lights',     title: 'ILUMINAÇÃO',       sub: 'Lâmpadas e Abajurs',    label: 'Iluminação (Lâmpadas e Abajurs)',       y:  0.032 },
+      { key: 'cameras',    title: 'CÂMERAS CFTV',     sub: '4x Segurança Externa',  label: 'Câmeras de Segurança',                   y: -0.061 },
+      { key: 'bathroom',   title: 'BANHEIRO',         sub: 'Chuveiro 0.8W • Luz',   label: 'Banheiro e Chuveiro Elétrico',           y: -0.154 }
+    ];
+
+    function redrawBreakerFace() {
+      if (!brkCtx || !brkCanvas) return;
+      const w = brkCanvas.width, h = brkCanvas.height;
+      brkCtx.fillStyle = '#1b2024';
+      brkCtx.fillRect(0, 0, w, h);
+      // Warning stripe + header
+      brkCtx.fillStyle = '#e5a922';
+      brkCtx.fillRect(14, 14, w - 28, 52);
+      brkCtx.fillStyle = '#111416';
+      brkCtx.font = 'bold 21px sans-serif';
+      brkCtx.textAlign = 'center';
+      brkCtx.fillText('⚡ QUADRO DE DISJUNTORES', w * 0.5, 39);
+      brkCtx.font = 'bold 13px monospace';
+      brkCtx.fillText('DISTRIBUIÇÃO ELÉTRICA • 127V / 220V', w * 0.5, 58);
+      brkCtx.textAlign = 'left';
+
+      // 4 horizontal labeled DIN-rail circuit rows matching the 3D switches on the right side
+      const rowYs = [96, 188, 280, 372];
+      breakerDefs.forEach((bDef, idx) => {
+        const ry = rowYs[idx];
+        const on = !!state.breakers[bDef.key];
+        brkCtx.fillStyle = '#252c32';
+        brkCtx.fillRect(16, ry, w - 32, 78);
+        brkCtx.strokeStyle = on ? '#2fd473' : '#d9483b';
+        brkCtx.lineWidth = 3;
+        brkCtx.strokeRect(16, ry, w - 32, 78);
+
+        // Dark DIN slot background behind 3D switch (-Z -> left side x=24..132)
+        brkCtx.fillStyle = '#14181c';
+        brkCtx.fillRect(24, ry + 10, 108, 58);
+
+        // Circuit Label text cleanly to the right of 3D switch & LED (x=148..388)
+        brkCtx.fillStyle = '#f2f7fa';
+        brkCtx.font = 'bold 17px sans-serif';
+        brkCtx.fillText(`${idx + 1}. ${bDef.title}`, 148, ry + 32);
+        brkCtx.fillStyle = '#9bb0be';
+        brkCtx.font = '13px monospace';
+        brkCtx.fillText(bDef.sub, 148, ry + 56);
+
+        // Status pill on far right (+Z -> right side x=392..490)
+        brkCtx.fillStyle = on ? '#196f3d' : '#7b241c';
+        brkCtx.fillRect(392, ry + 20, 96, 38);
+        brkCtx.fillStyle = on ? '#6effa4' : '#ff998f';
+        brkCtx.font = 'bold 15px monospace';
+        brkCtx.textAlign = 'center';
+        brkCtx.fillText(on ? 'LIGADO' : 'DESLIG.', 440, ry + 44);
+        brkCtx.textAlign = 'left';
+      });
+
+      brkCtx.fillStyle = '#6c7c88';
+      brkCtx.font = '13px monospace';
+      brkCtx.textAlign = 'center';
+      brkCtx.fillText('ALIMENTAÇÃO: GERADOR PRINCIPAL (FUNDOS)', w * 0.5, h - 18);
+      brkCtx.textAlign = 'left';
+
+      brkGl.bindTexture(brkGl.TEXTURE_2D, brkTex);
+      brkGl.texImage2D(brkGl.TEXTURE_2D, 0, brkGl.RGBA, brkGl.RGBA, brkGl.UNSIGNED_BYTE, brkCanvas);
+    }
+
+    const breakerLevers = {};
+    breakerDefs.forEach((bDef) => {
+      const bInteract = {
+        getLabel: () => state.breakers[bDef.key]
+          ? `⚡ Desligar Disjuntor: ${bDef.label}`
+          : `⚡ Ligar Disjuntor: ${bDef.label}`,
+        onInteract: () => toggleBreaker(bDef.key)
+      };
+      // DIN-rail breaker housing mounted cleanly on left-right/vertical row (-Z end of each row)
+      box(-0.036, bDef.y, -0.145, 0.028, 0.068, 0.078, 'whitePorcelain', { color: [0.85, 0.87, 0.89], parent: breakerRoot, interactable: bInteract });
+      const lever = box(-0.056, bDef.y, -0.145, 0.030, 0.022, 0.044, 'metal', {
+        color: [0.25, 0.88, 0.42],
+        parent: breakerRoot,
+        dynamic: true,
+        interactable: bInteract
+      });
+      const led = box(-0.036, bDef.y, -0.095, 0.014, 0.018, 0.018, 'lampGlow', {
+        color: [0.2, 0.95, 0.45],
+        emissive: 0.85,
+        parent: breakerRoot
+      });
+      // Clickable label strip spanning row width
+      box(-0.030, bDef.y, 0.045, 0.016, 0.068, 0.25, 'metal', {
+        noDraw: true,
+        parent: breakerRoot,
+        interactable: bInteract
+      });
+      breakerLevers[bDef.key] = { lever, led, baseY: bDef.y, label: bDef.label };
+    });
+    redrawBreakerFace();
+
+    const hallwayRug = box(0, 0.025, 1.05, 1.7, 0.02, 2.7, 'rug', {
       stretchUV: true,
       dynamic: true,
       interactable: {
@@ -852,16 +1177,43 @@
           global.SoundEngine.playCurtainSwish();
           callbacks.onSubtitle && callbacks.onSubtitle(
             state.rugMoved
-              ? 'Debaixo do tapete há um alçapão de madeira.'
+              ? 'Debaixo do tapete há um alçapão para o porão!'
               : 'Você cobriu o alçapão novamente com o tapete.'
           );
         }
       }
     });
 
-    // Hallway Objects: Console Table, Coat Rack, Light Switch, Crooked Paintings
-    box(1.42, 0.38, 3.15, 0.55, 0.76, 1.1, 'woodFurniture', { collide: true }); // console table
-    box(1.42, 0.79, 3.0, 0.32, 0.04, 0.42, 'corkboard', {
+    // Upgraded Realistic 3D Hallway Bookcase / Entryway Credenza ('Estante do Corredor Principal') at [1.54, 0, 3.05]
+    const hallEstante = engine.addNode({ pos: [1.54, 0, 3.05] });
+    box(0, 0.05, 0, 0.46, 0.10, 1.24, 'woodDark', { parent: hallEstante }); // Plinth base
+    box(0.21, 1.02, 0, 0.03, 1.94, 1.20, 'woodDark', { parent: hallEstante }); // Back backboard
+    box(0, 1.02, -0.59, 0.44, 1.94, 0.045, 'woodFurniture', { parent: hallEstante }); // North side wall
+    box(0, 1.02,  0.59, 0.44, 1.94, 0.045, 'woodFurniture', { parent: hallEstante }); // South side wall
+    box(0, 2.02, 0, 0.50, 0.075, 1.30, 'woodDark', { parent: hallEstante }); // Crown cornice top
+    // Lower enclosed cabinet + paneled doors + brushed brass knobs
+    box(-0.02, 0.42, 0, 0.40, 0.68, 1.12, 'woodDark', { parent: hallEstante });
+    [-0.28, 0.28].forEach((dz) => {
+      box(-0.225, 0.42, dz, 0.02, 0.58, 0.50, 'doorTrim', { color: [0.88, 0.78, 0.68], parent: hallEstante });
+      engine.addNode({ pos: [-0.245, 0.52, dz * 0.35], rot: [0, 0, Math.PI * 0.5], mesh: engine.cylinder(0.012, 0.012, 0.022, 10), tex: 'brassPolished' }, hallEstante);
+    });
+    // Waist countertop & 2 upper display shelves + books + ceramic vase
+    box(-0.01, 0.80, 0, 0.48, 0.045, 1.24, 'woodFurniture', { parent: hallEstante });
+    [1.26, 1.66].forEach((sy, rIdx) => {
+      box(0, sy, 0, 0.41, 0.034, 1.14, 'woodFurniture', { parent: hallEstante });
+      for (let bi = 0; bi < 6; bi++) {
+        const bCols = [[0.56, 0.20, 0.18], [0.18, 0.36, 0.54], [0.24, 0.46, 0.28], [0.70, 0.54, 0.22]];
+        const bh = 0.21 + ((bi * 5 + rIdx * 3) % 4) * 0.024;
+        box(-0.02, sy + bh * 0.5 + 0.017, -0.42 + bi * 0.13, 0.22, bh, 0.048, 'bookCover', {
+          color: bCols[(bi + rIdx) % bCols.length], parent: hallEstante
+        });
+      }
+    });
+    // Decorative ceramic vase & stacked books on waist ledge next to the Emergency Newspaper
+    engine.addNode({ pos: [-0.04, 0.825, 0.38], mesh: engine.lathe([[0.05, 0], [0.07, 0.08], [0.055, 0.16], [0.035, 0.22], [0.045, 0.25]], 16), tex: 'porcelainGloss', color: [0.35, 0.52, 0.48] }, hallEstante);
+    engine.addCollider(1.26, 1.82, 2.40, 3.70, { minY: 0, maxY: 2.1, active: true });
+
+    box(1.50, 0.84, 2.95, 0.30, 0.025, 0.40, 'corkboard', {
       stretchUV: true,
       interactable: {
         getLabel: () => 'Ler Jornal ("ALERTA HGP URGÊNCIA")',
@@ -874,9 +1226,9 @@
     // Coat Rack
     box(-1.5, 0.85, 4.68, 0.14, 1.7, 0.14, 'woodDark', { collide: true });
     box(-1.5, 1.68, 4.68, 0.42, 0.12, 0.42, 'woodDark');
-    // Crooked Hallway Paintings
+    // Crooked Hallway Paintings (positioned well away from Quadro de Disjuntores at z = -0.45!)
     box(-1.78, 1.62, -0.4, 0.04, 0.65, 0.5, 'painting1', { rot: [0.06, 0, 0] });
-    box( 1.78, 1.62, -0.8, 0.04, 0.58, 0.75, 'painting1', { rot: [-0.04, 0, 0] });
+    box( 1.78, 1.62, -1.42, 0.04, 0.58, 0.68, 'painting1', { rot: [-0.04, 0, 0] });
 
     buildCeilingLamp('hall1', 0, H - 0.18, 2.2, [1.0, 0.94, 0.84], 6.5, true);
     buildCeilingLamp('hall2', 0, H - 0.18, -2.5, [1.0, 0.94, 0.84], 6.5, true);
@@ -1085,9 +1437,7 @@
       onInteract: () => {
         const l = state.lights.bedLamp;
         l.on = !l.on;
-        l.light.enabled = l.on;
-        l.bulb.emissive = l.on ? 0.92 : 0.0;
-        l.shade.emissive = l.on ? 0.32 : 0.0;
+        applyPowerRules();
         global.SoundEngine.playSwitchClick();
       }
     };
@@ -1333,18 +1683,39 @@
     });
     engine.addCollider(-5.10, -3.90, -2.76, -2.04, { minY: 0, maxY: 0.6, active: true });
 
-    // 3D TV Remote Control sitting on the Coffee Table!
+    // 3D TV Remote Control sitting on the Coffee Table! (Pick up / Put back down like the Flashlight!)
+    const remoteRoot = engine.addNode({ pos: [-4.15, 0.445, -2.35], rot: [0, -0.35, 0], dynamic: true });
+    let remotePlacePad = null;
     const remoteInteract = {
-      getLabel: () => '📺 Pegar Controle Remoto (TV / Câmeras)',
-      onInteract: () => (callbacks.onRemoteInteract ? callbacks.onRemoteInteract() : (callbacks.onTVInteract && callbacks.onTVInteract()))
+      getLabel: () => '📺 Pegar Controle Remoto (Segurar na Mão)',
+      onInteract: () => {
+        if (state.hasRemoteInHand) return;
+        state.hasRemoteInHand = true;
+        engine.player.holdingRemote = true;
+        remoteRoot.visible = false;
+        if (remotePlacePad) remotePlacePad.visible = true;
+        global.SoundEngine.playSwitchClick();
+        callbacks.onRemotePickup && callbacks.onRemotePickup();
+      }
     };
-    const remoteRoot = engine.addNode({ pos: [-4.15, 0.445, -2.35], rot: [0, -0.35, 0] });
-    box(0, 0, 0, 0.068, 0.020, 0.205, 'metal', { color: [0.10, 0.11, 0.12], parent: remoteRoot, interactable: remoteInteract });
-    box(-0.018, 0.012, -0.075, 0.016, 0.008, 0.016, 'clothesFabric', { color: [0.85, 0.15, 0.12], parent: remoteRoot, interactable: remoteInteract }); // Power button
-    [-0.018, 0, 0.018].forEach((rx) => {
-      [-0.03, 0.0, 0.03, 0.06].forEach((rz) => {
-        box(rx, 0.012, rz, 0.012, 0.006, 0.014, 'whitePorcelain', { color: [0.76, 0.78, 0.80], parent: remoteRoot, interactable: remoteInteract });
-      });
+    build3DRemote(remoteRoot, remoteInteract);
+    // Spot on coffee table to set the remote control neatly back down on the table
+    remotePlacePad = box(-4.15, 0.445, -2.35, 0.16, 0.04, 0.24, 'metal', {
+      noDraw: true,
+      dynamic: true,
+      visible: false,
+      interactable: {
+        getLabel: () => '📺 Colocar Controle Remoto em cima da Mesa',
+        onInteract: () => {
+          if (!state.hasRemoteInHand) return;
+          state.hasRemoteInHand = false;
+          engine.player.holdingRemote = false;
+          remoteRoot.visible = true;
+          remotePlacePad.visible = false;
+          global.SoundEngine.playSwitchClick();
+          callbacks.onRemoteDrop && callbacks.onRemoteDrop();
+        }
+      }
     });
 
     // Detailed 3D TV Media Stand & Realistic Television + Twin Antennas + Speaker Grilles (North wall facing South)
@@ -1358,8 +1729,10 @@
     engine.addCollider(-5.26, -3.74, -4.66, -4.04, { minY: 0, maxY: 0.7, active: true });
 
     const tvInteract = {
-      getLabel: () => '📺 TV — Usar Controle / Trocar Câmera ao Vivo',
-      onInteract: () => (callbacks.onRemoteInteract ? callbacks.onRemoteInteract() : (callbacks.onTVInteract && callbacks.onTVInteract()))
+      getLabel: () => !state.hasRemoteInHand
+        ? '📺 TV (Pegue o Controle Remoto na mesa de centro primeiro)'
+        : '📺 TV — [Q] Canal Anterior | [X] Próximo Canal | [G] Ligar/Desligar',
+      onInteract: () => (callbacks.onTVInteract && callbacks.onTVInteract())
     };
     const tvChassis = engine.addNode({ pos: [-4.5, 0.99, -4.35] });
     box(0, 0, 0, 1.12, 0.66, 0.36, 'metal', { color: [0.16, 0.18, 0.18], parent: tvChassis, interactable: tvInteract }); // Main cabinet
@@ -1378,30 +1751,91 @@
       emissive: 0.78,
       interactable: tvInteract
     });
+    // Upright UV quad strictly for WebGL FBO CCTV feeds (fixes upside-down camera rendering!)
+    const fboHW = 0.39, fboHH = 0.27;
+    const tvFboMesh = engine.customMesh(
+      [-fboHW, -fboHH, 0,  fboHW, -fboHH, 0,  fboHW, fboHH, 0,  -fboHW, fboHH, 0],
+      [0, 0, 1,            0, 0, 1,           0, 0, 1,          0, 0, 1],
+      [0, 0,               1, 0,              1, 1,             0, 1],
+      [0, 1, 2, 0, 2, 3],
+      [-fboHW, -fboHH, -0.02], [fboHW, fboHH, 0.02]
+    );
+    const tvScreenFbo = engine.addNode({
+      pos: [-4.5, 1.00, -4.140],
+      mesh: tvFboMesh,
+      tex: 'tvLiveFeed',
+      emissive: 0.84,
+      dynamic: true,
+      visible: false,
+      interactable: tvInteract
+    });
     const tvLight = engine.addLight([-4.5, 1.0, -3.5], [0.72, 0.84, 0.96], 4.6, true);
 
-    // Bookshelf & Standing Lamp
-    box(-2.55, 1.0, -4.48, 1.1, 2.0, 0.42, 'woodDark', { collide: true });
-    box(-6.4, 0.8, -4.3, 0.12, 1.6, 0.12, 'metal', { collide: true });
-    const floorLampBulb = box(-6.4, 1.68, -4.3, 0.34, 0.26, 0.34, 'lampGlow', {
-      dynamic: true,
-      emissive: 0.7,
-      interactable: {
-        getLabel: () => 'Abajur da Sala (Ligar / Desligar)',
-        onInteract: () => {
-          const l = state.lights.living;
-          l.on = !l.on;
-          l.light.enabled = state.powerOn && l.on;
-          l.bulb.emissive = (state.powerOn && l.on) ? 0.75 : 0;
-          global.SoundEngine.playSwitchClick();
-        }
+    // Realistic 3D Living Room Bookshelf + Varied Books
+    const livingShelf = engine.addNode({ pos: [-2.55, 0, -4.48] });
+    box(0, 0.04, 0, 1.12, 0.08, 0.44, 'woodDark', { parent: livingShelf });
+    box(0, 1.02, -0.20, 1.10, 1.94, 0.03, 'woodDark', { parent: livingShelf });
+    box(-0.53, 1.02, 0, 0.04, 1.94, 0.42, 'woodFurniture', { parent: livingShelf });
+    box( 0.53, 1.02, 0, 0.04, 1.94, 0.42, 'woodFurniture', { parent: livingShelf });
+    box(0, 2.00, 0, 1.14, 0.06, 0.45, 'woodDark', { parent: livingShelf });
+    [0.44, 0.92, 1.42, 1.94].forEach((sy) => {
+      box(0, sy, 0, 1.04, 0.035, 0.39, 'woodFurniture', { parent: livingShelf });
+    });
+    const livColors = [[0.58, 0.22, 0.18], [0.18, 0.34, 0.52], [0.22, 0.44, 0.28], [0.68, 0.54, 0.26], [0.36, 0.24, 0.46]];
+    [0.46, 0.94, 1.44].forEach((sy, row) => {
+      for (let bi = 0; bi < 8; bi++) {
+        const bh = 0.22 + ((bi * 7 + row * 3) % 5) * 0.025;
+        box(-0.38 + bi * 0.095, sy + bh * 0.5 + 0.015, 0.02, 0.042, bh, 0.22, 'bookCover', {
+          color: livColors[(bi + row) % livColors.length],
+          parent: livingShelf
+        });
       }
     });
+    engine.addCollider(-3.12, -1.98, -4.72, -4.24, { minY: 0, maxY: 2.05, active: true });
+
+    // Sculpted 3D Vintage Floor Lamp ('Abajur da Sala') with turned brass pedestal, tapered linen drum shade & Edison bulb
+    const floorLampInteract = {
+      getLabel: () => (state.lights.living && state.lights.living.on) ? '💡 Desligar Abajur da Sala' : '💡 Ligar Abajur da Sala',
+      onInteract: () => {
+        const l = state.lights.living;
+        l.on = !l.on;
+        applyPowerRules();
+        global.SoundEngine.playSwitchClick();
+      }
+    };
+    const floorLampRoot = engine.addNode({ pos: [-6.4, 0, -4.3] });
+    const flBaseMesh = engine.lathe([[0.21, 0.0], [0.20, 0.024], [0.14, 0.048], [0.055, 0.072], [0.022, 0.095]], 24);
+    const flShadeMesh = engine.lathe([[0.22, 0.0], [0.195, 0.14], [0.165, 0.28], [0.150, 0.34]], 26);
+    engine.addNode({ pos: [0, 0, 0], mesh: flBaseMesh, tex: 'brassPolished', color: [0.76, 0.62, 0.36] }, floorLampRoot);
+    engine.addNode({ pos: [0, 0.78, 0], mesh: engine.cylinder(0.017, 0.020, 1.48, 14), tex: 'brassPolished', color: [0.80, 0.66, 0.38] }, floorLampRoot);
+    engine.addNode({ pos: [0, 0.88, 0], mesh: lampCollarMesh, tex: 'brassPolished', color: [0.84, 0.70, 0.42] }, floorLampRoot);
+    engine.addNode({ pos: [0, 1.50, 0], mesh: lampCollarMesh, tex: 'brassPolished', color: [0.84, 0.70, 0.42] }, floorLampRoot);
+    const floorLampShade = engine.addNode({
+      pos: [0, 1.48, 0],
+      mesh: flShadeMesh,
+      tex: 'clothesFabric',
+      color: [0.94, 0.88, 0.74],
+      emissive: 0.42,
+      doubleSided: true,
+      dynamic: true,
+      interactable: floorLampInteract
+    }, floorLampRoot);
+    const floorLampBulb = engine.addNode({
+      pos: [0, 1.57, 0],
+      mesh: lampBulbMesh,
+      tex: 'lampGlow',
+      color: [1.0, 0.94, 0.76],
+      emissive: 0.88,
+      dynamic: true,
+      interactable: floorLampInteract
+    }, floorLampRoot);
+    engine.addCollider(-6.58, -6.22, -4.48, -4.12, { minY: 0, maxY: 1.85, active: true });
     const livingLight = engine.addLight([-6.4, 1.65, -4.1], [0.92, 0.84, 0.62], 7.8, true);
     buildCeilingLamp('livingCeil', -4.5, H - 0.18, -2.5, [0.92, 0.86, 0.72], 7.0, true);
     buildWallSwitch('sw_living', 'Sala de Estar', ['livingCeil', 'living'], { x: -2.01, y: 1.28, z: -1.78, axis: 'x', dir: -1 });
-    state.lights.living = { light: livingLight, bulb: floorLampBulb, on: true };
+    state.lights.living = { light: livingLight, bulb: floorLampBulb, shade: floorLampShade, on: true };
     state.tvScreen = tvScreen;
+    state.tvScreenFbo = tvScreenFbo;
     state.tvLight = tvLight;
 
     // =========================================================================
@@ -1418,7 +1852,7 @@
 
     buildWindowWithCurtains({
       id: 'bath-win', name: 'Cortina do Banheiro', axis: 'x',
-      x: -5.45, z: 2.8, interiorSide: 1, width: 0.88, bottomY: 1.15, topY: 2.25, pullSide: -1, realExterior: true
+      x: -5.50, z: 2.8, interiorSide: 1, width: 0.88, bottomY: 1.15, topY: 2.25, pullSide: -1, realExterior: true
     });
 
     // =========================================================================
@@ -1839,11 +2273,35 @@
       [0.001, 0.086]
     ], 38, { scaleX: 0.84, scaleZ: 0.41, superExp: 0.34 });
 
+    const toggleBathtubEnter = () => {
+      state.inBathtub = !state.inBathtub;
+      if (state.inBathtub) {
+        engine.player.x = -3.45;
+        engine.player.y = 0.16;
+        engine.player.z = 3.16;
+        callbacks.onSubtitle && callbacks.onSubtitle('🛁 Você entrou na banheira! Agora pode ligar o chuveiro e se lavar.');
+      } else {
+        if (state.showerOn) {
+          state.showerOn = false;
+          if (global.SoundEngine.setShowerWater) global.SoundEngine.setShowerWater(false);
+        }
+        engine.player.x = -3.55;
+        engine.player.y = 0.0;
+        engine.player.z = 2.34;
+        callbacks.onSubtitle && callbacks.onSubtitle('🛁 Você saiu da banheira.');
+      }
+      global.SoundEngine.playSwitchClick();
+    };
+    const tubInteract = {
+      getLabel: () => state.inBathtub ? '🛁 Sair da Banheira' : '🛁 Entrar na Banheira (Para tomar banho)',
+      onInteract: toggleBathtubEnter
+    };
     engine.addNode({
       pos: [0, 0, 0],
       mesh: bathtubMesh,
       tex: 'porcelainGloss',
-      color: [0.98, 1.0, 1.0]
+      color: [0.98, 1.0, 1.0],
+      interactable: tubInteract
     }, tubRoot);
 
     // Chrome drain ring, dark drain grate & chrome overflow plate inside tub
@@ -1888,21 +2346,38 @@
       visible: false
     }, tubRoot);
 
-    engine.addCollider(-4.40, -2.70, 2.75, 3.58, { minY: 0, maxY: 0.65, active: true });
+    engine.addCollider(-4.40, -2.70, 2.75, 3.58, { minY: 0, maxY: 0.65, active: () => !state.inBathtub });
 
     // --- Realistic 3D Overhead Rain Shower (Ducha) + Tub Faucet + Mixer + Handheld Wand ---
     const showerX = -2.94;
     const showerWallZ = 3.58;
     const toggleShower = () => {
+      if (!state.showerOn) {
+        if (!state.inBathtub) {
+          global.SoundEngine.playLockedRattle();
+          callbacks.onSubtitle && callbacks.onSubtitle('🛁 Entre na banheira primeiro antes de ligar o chuveiro!');
+          return;
+        }
+        if (!state.powerOn || !state.breakers.bathroom) {
+          global.SoundEngine.playLockedRattle();
+          callbacks.onSubtitle && callbacks.onSubtitle('⚡ Chuveiro sem energia! Verifique o gerador e o disjuntor do banheiro.');
+          return;
+        }
+      }
       state.showerOn = !state.showerOn;
       if (global.SoundEngine.setShowerWater) {
         global.SoundEngine.setShowerWater(state.showerOn);
       }
       global.SoundEngine.playSwitchClick();
-      if (state.showerOn && callbacks.onTakeShower) callbacks.onTakeShower();
-      if (state.showerOn && callbacks.onNoise) callbacks.onNoise(-3.0, 1.0, 3.0, 16);
+      if (state.showerOn) {
+        state.showerWashArms = Math.min(state.showerWashArms, 0.99);
+        if (callbacks.onTakeShower) callbacks.onTakeShower();
+        if (callbacks.onNoise) callbacks.onNoise(-3.0, 1.0, 3.0, 16);
+      }
       callbacks.onSubtitle && callbacks.onSubtitle(
-        state.showerOn ? '🚿 Você tomou banho! O cheiro de suor saiu e seu odor não atrai mais a criatura.' : '🚿 Você desligou a ducha.'
+        state.showerOn
+          ? '🚿 Chuveiro ligado (0.8W)! Use os botões de esfregar os braços [K] e limpar a cabeça [L].'
+          : '🚿 Você desligou a ducha.'
       );
     };
     const showerInteractable = {
@@ -2180,8 +2655,8 @@
     [-0.25, 0.25].forEach((az) => box(-0.02, 0.64, az, 0.38, 0.04, 0.06, 'metal', { color: [0.14, 0.14, 0.14], parent: oChair }));
     engine.addCollider(3.96, 4.56, -3.20, -2.60, { minY: 0, maxY: 1.0, active: true });
 
-    // Desk Props: Rotary Phone, Glowing CRT Computer Monitor + Keyboard + Mouse, Mug & Green Banker's Lamp!
-    const phoneRoot = engine.addNode({ pos: [5.02, 0.80, -2.25], rot: [0, -0.45, 0] });
+    // Desk Props: Rotary Phone, Widescreen PC Monitor + CPU Tower + Keyboard + Mouse (Windows 7!), Mug & Green Banker's Lamp!
+    const phoneRoot = engine.addNode({ pos: [4.98, 0.80, -3.58], rot: [0, -0.35, 0] });
     const phoneInteract = {
       getLabel: () => '📞 Telefone Fixo (Ligar / Ouvir Linha)',
       onInteract: () => callbacks.onPhone && callbacks.onPhone()
@@ -2190,10 +2665,193 @@
     box(0, 0.11, -0.02, 0.06, 0.05, 0.24, 'metal', { color: [0.14, 0.15, 0.16], parent: phoneRoot, interactable: phoneInteract });
     engine.addNode({ pos: [0.02, 0.092, 0], rot: [0, 0, -0.35], mesh: engine.cylinder(0.042, 0.042, 0.015, 14), tex: 'whitePorcelain' }, phoneRoot);
 
-    // Office Desktop CRT PC + Keyboard + Coffee Mug
-    box(5.32, 0.99, -2.92, 0.38, 0.38, 0.44, 'whitePorcelain', { color: [0.74, 0.72, 0.66] }); // CRT Monitor casing
-    box(5.12, 1.01, -2.92, 0.02, 0.28, 0.36, 'tvAlert', { stretchUV: true, emissive: 0.48 }); // Screen
-    box(4.88, 0.80, -2.92, 0.16, 0.024, 0.42, 'whitePorcelain', { color: [0.76, 0.74, 0.68] }); // Keyboard
+    // Live Pixelated Retro Windows 7 Canvas-to-WebGL Monitor Screen Texture
+    const pcGl = engine.gl;
+    const pcTex = pcGl.createTexture();
+    pcGl.bindTexture(pcGl.TEXTURE_2D, pcTex);
+    pcGl.texParameteri(pcGl.TEXTURE_2D, pcGl.TEXTURE_MIN_FILTER, pcGl.NEAREST);
+    pcGl.texParameteri(pcGl.TEXTURE_2D, pcGl.TEXTURE_MAG_FILTER, pcGl.NEAREST);
+    pcGl.texParameteri(pcGl.TEXTURE_2D, pcGl.TEXTURE_WRAP_S, pcGl.CLAMP_TO_EDGE);
+    pcGl.texParameteri(pcGl.TEXTURE_2D, pcGl.TEXTURE_WRAP_T, pcGl.CLAMP_TO_EDGE);
+    engine.textures.pcScreen = pcTex;
+    const pcCanvas = (typeof document !== 'undefined' && document.createElement) ? document.createElement('canvas') : null;
+    if (pcCanvas) { pcCanvas.width = 160; pcCanvas.height = 100; }
+    const pcCtx = pcCanvas && pcCanvas.getContext ? pcCanvas.getContext('2d') : null;
+    if (pcCtx) pcCtx.imageSmoothingEnabled = false;
+    let pcBootTimer = 0;
+    let lastPcPhase = '';
+
+    function redrawPCScreen(phase, prog) {
+      if (!pcCtx || !pcCanvas) return;
+      const w = pcCanvas.width, h = pcCanvas.height;
+      if (phase === 'off') {
+        pcCtx.fillStyle = '#06080a';
+        pcCtx.fillRect(0, 0, w, h);
+      } else if (phase === 'boot') {
+        pcCtx.fillStyle = '#020408';
+        pcCtx.fillRect(0, 0, w, h);
+        const cx = Math.floor(w * 0.5), cy = Math.floor(h * 0.42);
+        const orbCols = ['#f25022', '#7fba00', '#00a4ef', '#ffb900'];
+        if (prog < 0.72) {
+          const p = prog / 0.72;
+          const angBase = p * Math.PI * 3.2;
+          const rad = 14 * (1 - p * 0.55);
+          orbCols.forEach((col, idx) => {
+            const a = angBase + idx * (Math.PI * 0.5);
+            const ox = Math.round(cx + Math.cos(a) * rad);
+            const oy = Math.round(cy + Math.sin(a) * rad);
+            pcCtx.fillStyle = col;
+            pcCtx.fillRect(ox - 3, oy - 3, 6, 6);
+          });
+        } else {
+          [[-9, -8, '#f25022'], [2, -7, '#7fba00'], [-10, 2, '#00a4ef'], [1, 3, '#ffb900']].forEach(([dx, dy, c]) => {
+            pcCtx.fillStyle = c;
+            pcCtx.fillRect(cx + dx, cy + dy, 8, 7);
+          });
+        }
+        pcCtx.fillStyle = '#dcebfb';
+        pcCtx.font = 'bold 9px monospace';
+        pcCtx.textAlign = 'center';
+        pcCtx.fillText('Windows 7', cx, Math.floor(h * 0.72));
+        pcCtx.fillStyle = '#6f96bc';
+        pcCtx.font = '7px monospace';
+        pcCtx.fillText('Iniciando...', cx, Math.floor(h * 0.88));
+        pcCtx.textAlign = 'left';
+      } else {
+        // Pixelated retro Windows 7 Harmony Aero desktop
+        pcCtx.fillStyle = '#0c437c';
+        pcCtx.fillRect(0, 0, w, h);
+        pcCtx.fillStyle = '#1875bd';
+        pcCtx.fillRect(14, 10, w - 28, h - 32);
+        pcCtx.fillStyle = '#2597dc';
+        pcCtx.fillRect(42, 22, w - 70, h - 52);
+        // Pixel 4-pane logo
+        [[70, 34, '#f25022'], [81, 35, '#7fba00'], [69, 44, '#00a4ef'], [80, 45, '#ffb900']].forEach(([px, py, col]) => {
+          pcCtx.fillStyle = col;
+          pcCtx.fillRect(px, py, 9, 8);
+        });
+        // Crisp Pixel Desktop Icons
+        [
+          { y: 8,  col: '#62bcff', txt: 'PC' },
+          { y: 26, col: '#4dd47e', txt: 'Net' },
+          { y: 44, col: '#ffd24a', txt: 'Min' },
+          { y: 62, col: '#e288f5', txt: 'Snk' }
+        ].forEach((ic) => {
+          pcCtx.fillStyle = ic.col;
+          pcCtx.fillRect(6, ic.y, 10, 9);
+          pcCtx.fillStyle = '#ffffff';
+          pcCtx.font = '7px monospace';
+          pcCtx.fillText(ic.txt, 4, ic.y + 16);
+        });
+        // Pixel Superbar + Start Orb
+        pcCtx.fillStyle = '#0a223b';
+        pcCtx.fillRect(0, h - 14, w, 14);
+        pcCtx.fillStyle = '#60b8ff';
+        pcCtx.fillRect(0, h - 14, w, 1);
+        pcCtx.fillStyle = '#2095f2';
+        pcCtx.fillRect(3, h - 12, 10, 10);
+        pcCtx.fillStyle = '#d8f0ff';
+        pcCtx.font = '7px monospace';
+        pcCtx.fillText('Win7  | Sem Rede', 18, h - 4);
+      }
+      pcGl.bindTexture(pcGl.TEXTURE_2D, pcTex);
+      pcGl.texImage2D(pcGl.TEXTURE_2D, 0, pcGl.RGBA, pcGl.RGBA, pcGl.UNSIGNED_BYTE, pcCanvas);
+    }
+    redrawPCScreen('off', 0);
+
+    const togglePC = (forceVal) => {
+      const target = typeof forceVal === 'boolean' ? forceVal : !state.pcOn;
+      if (target) {
+        if (!state.powerOn || !state.breakers.appliances) {
+          global.SoundEngine.playLockedRattle();
+          callbacks.onSubtitle && callbacks.onSubtitle('⚡ PC sem energia! Verifique o gerador e o disjuntor de Eletrodomésticos.');
+          return;
+        }
+        state.pcOn = true;
+        state.pcBooting = true;
+        pcBootTimer = 0.01;
+        lastPcPhase = '';
+        global.SoundEngine.playSwitchClick();
+        callbacks.onSubtitle && callbacks.onSubtitle('🖥 Ligando CPU... Iniciando Windows 7 (Consumo: 1.5W). Clique no monitor para usar.');
+      } else {
+        state.pcOn = false;
+        state.pcBooting = false;
+        pcBootTimer = 0;
+        lastPcPhase = 'off';
+        redrawPCScreen('off', 0);
+        global.SoundEngine.playSwitchClick();
+        callbacks.onSubtitle && callbacks.onSubtitle('🖥 Computador desligado.');
+      }
+      applyPowerRules();
+    };
+
+    const monitorInteract = {
+      getLabel: () => {
+        if (!state.pcOn) return '🖥 Monitor (Desligado — Clique na CPU ao lado para ligar)';
+        if (state.pcBooting) return '🖥 Iniciando Windows 7... Aguarde';
+        return '🖥 Usar Windows 7 (Chrome Offline / Jogos)';
+      },
+      onInteract: () => {
+        if (!state.pcOn) {
+          global.SoundEngine.playLockedRattle();
+          callbacks.onSubtitle && callbacks.onSubtitle('🖥 A tela está desligada. Clique no botão da CPU (torre ao lado) para ligar o Windows 7!');
+          return;
+        }
+        if (state.pcBooting) {
+          callbacks.onSubtitle && callbacks.onSubtitle('⏳ O Windows 7 está carregando a inicialização...');
+          return;
+        }
+        callbacks.onPCInteract && callbacks.onPCInteract();
+      }
+    };
+
+    const cpuInteract = {
+      getLabel: () => state.pcOn ? '🔌 Desligar CPU do Escritório (1.5W)' : '🔌 Ligar CPU do Escritório (Windows 7 — 1.5W)',
+      onInteract: () => togglePC()
+    };
+
+    // Widescreen LCD Monitor facing -X (toward leather chair)
+    const monitorRoot = engine.addNode({ pos: [5.28, 0.79, -2.92] });
+    box(0, 0.015, 0, 0.16, 0.02, 0.26, 'metal', { color: [0.11, 0.12, 0.14], parent: monitorRoot }); // Base stand
+    box(0.03, 0.11, 0, 0.04, 0.18, 0.06, 'metal', { color: [0.13, 0.14, 0.16], parent: monitorRoot }); // Neck
+    box(0, 0.25, 0, 0.035, 0.34, 0.56, 'metal', { color: [0.10, 0.11, 0.12], parent: monitorRoot, interactable: monitorInteract }); // LCD frame
+    const pcScreenNode = box(-0.020, 0.25, 0, 0.008, 0.29, 0.51, 'pcScreen', {
+      stretchUV: true,
+      dynamic: true,
+      emissive: 0.0,
+      parent: monitorRoot,
+      interactable: monitorInteract
+    });
+    const pcPowerLed = box(-0.019, 0.095, 0.23, 0.008, 0.010, 0.014, 'lampGlow', {
+      color: [0.20, 0.75, 1.0],
+      emissive: 0.0,
+      dynamic: true,
+      parent: monitorRoot
+    });
+
+    // Realistic 3D Desktop CPU Tower next to the Monitor + Glowing Power Button + DVD Drive!
+    const cpuRoot = engine.addNode({ pos: [5.22, 0.79, -2.28] });
+    box(0, 0.21, 0, 0.42, 0.42, 0.20, 'metal', { color: [0.11, 0.12, 0.14], parent: cpuRoot, interactable: cpuInteract });
+    box(-0.212, 0.21, 0, 0.012, 0.39, 0.18, 'metal', { color: [0.17, 0.19, 0.22], parent: cpuRoot, interactable: cpuInteract }); // Front bezel
+    box(-0.220, 0.34, 0, 0.006, 0.036, 0.14, 'metal', { color: [0.06, 0.07, 0.08], parent: cpuRoot }); // Optical drive
+    box(-0.220, 0.10, 0, 0.006, 0.08, 0.14, 'metal', { color: [0.06, 0.07, 0.08], parent: cpuRoot }); // Intake grille
+    const cpuLedNode = engine.addNode({
+      pos: [-0.220, 0.24, -0.04], rot: [0, 0, Math.PI * 0.5],
+      mesh: engine.cylinder(0.015, 0.015, 0.012, 14), tex: 'lampGlow',
+      color: [0.22, 0.72, 1.0], emissive: 0.0, dynamic: true, interactable: cpuInteract
+    }, cpuRoot);
+
+    // Detailed 3D Keyboard + Keycaps + Mousepad + Mouse + Coffee Mug
+    const kbRoot = engine.addNode({ pos: [4.88, 0.79, -2.92] });
+    box(0, 0.012, 0, 0.16, 0.016, 0.44, 'metal', { color: [0.14, 0.15, 0.17], parent: kbRoot, interactable: monitorInteract });
+    box(0, 0.022, 0, 0.12, 0.008, 0.40, 'metal', { color: [0.22, 0.24, 0.26], parent: kbRoot, interactable: monitorInteract });
+    box(4.88, 0.792, -2.54, 0.22, 0.005, 0.20, 'clothesFabric', { color: [0.12, 0.18, 0.26] }); // Mousepad
+    // Correctly oriented 3D Mouse (palm hump toward user at -X=4.86, buttons & scroll wheel pointing forward toward monitor +X=4.91!)
+    box(4.875, 0.805, -2.54, 0.092, 0.022, 0.056, 'metal', { color: [0.16, 0.17, 0.19], interactable: monitorInteract });
+    box(4.908, 0.816, -2.555, 0.032, 0.006, 0.022, 'metal', { color: [0.24, 0.26, 0.28], interactable: monitorInteract }); // Left click
+    box(4.908, 0.816, -2.525, 0.032, 0.006, 0.022, 'metal', { color: [0.24, 0.26, 0.28], interactable: monitorInteract }); // Right click
+    box(4.912, 0.819, -2.54,  0.015, 0.009, 0.008, 'chromePolished'); // Forward scroll wheel
+    box(5.00,  0.796, -2.44,  0.14,  0.006, 0.007, 'metal', { color: [0.08, 0.09, 0.10], rot: [0, 0.65, 0] }); // Wire running forward to CPU
     engine.addNode({ pos: [4.86, 0.84, -3.32], mesh: engine.cylinder(0.042, 0.038, 0.09, 14), tex: 'porcelainGloss', color: [0.78, 0.22, 0.20] });
 
     // Classic Green Banker's Brass Desk Lamp
@@ -2201,17 +2859,28 @@
     engine.addNode({ pos: [5.32, 0.98, -3.55], mesh: engine.cylinder(0.012, 0.014, 0.36, 10), tex: 'brassPolished' });
     box(5.26, 1.16, -3.55, 0.18, 0.09, 0.26, 'clothesFabric', { color: [0.12, 0.54, 0.28], emissive: 0.35, rot: [0, 0, 0.22] });
 
-    // Tall Wooden Office Bookcase filled with Colored Hardcover Books & Folders (South Wall z = -1.16, x = 4.6)
+    // Realistic 3D Paneled Wooden Bookcase (Estante) with Crown Molding, Open Shelves, Varied Books & Boxes
     const shelfRoot = engine.addNode({ pos: [4.6, 0, -1.16] });
-    box(0, 1.05, 0, 1.68, 2.10, 0.36, 'woodDark', { parent: shelfRoot });
-    [0.42, 0.92, 1.42, 1.92].forEach((sy, sIdx) => {
-      box(0, sy, -0.02, 1.56, 0.04, 0.32, 'woodFurniture', { parent: shelfRoot });
-      for (let bi = 0; bi < 7; bi++) {
-        const bCol = [[0.55, 0.18, 0.18], [0.18, 0.34, 0.52], [0.22, 0.45, 0.28], [0.68, 0.52, 0.22]][(bi + sIdx) % 4];
-        box(-0.60 + bi * 0.16, sy + 0.14, -0.04, 0.065, 0.24, 0.22, 'clothesFabric', { color: bCol, parent: shelfRoot });
+    box(0, 0.05, 0, 1.72, 0.10, 0.38, 'woodDark', { parent: shelfRoot }); // Plinth base
+    box(0, 1.06, 0.165, 1.68, 2.02, 0.03, 'woodDark', { parent: shelfRoot }); // Rear backing board
+    box(-0.82, 1.06, 0, 0.05, 2.02, 0.36, 'woodFurniture', { parent: shelfRoot }); // Left stile
+    box( 0.82, 1.06, 0, 0.05, 2.02, 0.36, 'woodFurniture', { parent: shelfRoot }); // Right stile
+    box(-0.02, 1.06, -0.01, 0.04, 1.98, 0.32, 'woodFurniture', { parent: shelfRoot }); // Center divider
+    box(0, 2.11, -0.01, 1.76, 0.07, 0.41, 'woodDark', { parent: shelfRoot }); // Crown cornice
+    [0.44, 0.94, 1.44, 1.96].forEach((sy, sIdx) => {
+      box(0, sy, 0, 1.62, 0.036, 0.33, 'woodFurniture', { parent: shelfRoot });
+      for (let bi = 0; bi < 8; bi++) {
+        if (sIdx === 1 && bi === 6) continue; // Keep space for Industrial Flashlight on shelf 2!
+        const bCol = [[0.55, 0.18, 0.18], [0.18, 0.34, 0.52], [0.22, 0.45, 0.28], [0.68, 0.52, 0.22], [0.36, 0.24, 0.42]][(bi + sIdx) % 5];
+        const bh = 0.20 + ((bi * 5 + sIdx * 3) % 4) * 0.025;
+        const bx = -0.68 + (bi < 4 ? bi * 0.145 : (0.76 + (bi - 4) * 0.145));
+        box(bx, sy + bh * 0.5 + 0.018, -0.03, 0.052, bh, 0.22, 'bookCover', { color: bCol, parent: shelfRoot });
+      }
+      if (sIdx === 0) {
+        box(0.42, sy + 0.14, -0.02, 0.34, 0.24, 0.24, 'cardboard', { color: [0.76, 0.68, 0.54], parent: shelfRoot });
       }
     });
-    engine.addCollider(3.74, 5.46, -1.36, -0.94, { minY: 0, maxY: 2.2, active: true });
+    engine.addCollider(3.72, 5.48, -1.38, -0.94, { minY: 0, maxY: 2.2, active: true });
 
     // 3rd Type Flashlight (Lanterna Industrial Azul-Aço) on the Office Bookcase Shelf!
     const officeFlashMount = engine.addNode({ pos: [5.10, 0.98, -1.24], rot: [0, 0.4, 0], dynamic: true });
@@ -2228,7 +2897,7 @@
     });
 
     // Corkboard on North Wall
-    box(4.1, 1.58, -4.78, 1.35, 0.92, 0.05, 'corkboard', {
+    box(4.2, 1.58, -4.78, 1.35, 0.92, 0.05, 'corkboard', {
       stretchUV: true,
       interactable: {
         getLabel: () => 'Ler Quadro de Avisos (Protocolo HGP)',
@@ -2239,17 +2908,94 @@
       }
     });
 
-    // Steel Filing Cabinet (North-East corner)
-    box(5.9, 0.68, -4.35, 0.58, 1.36, 0.55, 'metal', { collide: true });
-    const drawerMesh = engine.box(0.54, 0.28, 0.5, true);
+    const potinhoAsset = global.PotinhoAsset ? global.PotinhoAsset.createAsset(engine) : null;
+
+    // Home-Style Oak Storage Chest ('Baú do Escritório') along Office North-West Wall!
+    const chestRoot = engine.addNode({ pos: [2.85, 0, -4.42], dynamic: true });
+    const chestToggleInteract = {
+      getLabel: () => state.chestOpen ? '📦 Fechar Baú do Escritório' : '📦 Abrir Baú do Escritório',
+      onInteract: () => {
+        state.chestOpen = !state.chestOpen;
+        global.SoundEngine.playDoorCreak(state.chestOpen, 'wood');
+      }
+    };
+    const chestTrayInteract = {
+      getLabel: () => '📦 Guardar Item da Mochila no Baú',
+      onInteract: () => {
+        if (!state.chestOpen) {
+          state.chestOpen = true;
+          global.SoundEngine.playDoorCreak(true, 'wood');
+          return;
+        }
+        callbacks.onDepositChestItem && callbacks.onDepositChestItem();
+      }
+    };
+    box(0, 0.04, 0, 0.88, 0.08, 0.48, 'woodDark', { parent: chestRoot });
+    box(0, 0.10, 0, 0.84, 0.04, 0.44, 'woodFurniture', { parent: chestRoot, interactable: chestTrayInteract });
+    box(0, 0.27, -0.22, 0.90, 0.36, 0.04, 'chestOak', { stretchUV: true, parent: chestRoot, interactable: chestToggleInteract });
+    box(0, 0.27,  0.22, 0.90, 0.36, 0.04, 'chestOak', { stretchUV: true, parent: chestRoot, interactable: chestToggleInteract });
+    box(-0.43, 0.27, 0, 0.04, 0.36, 0.48, 'chestOak', { stretchUV: true, parent: chestRoot, interactable: chestToggleInteract });
+    box( 0.43, 0.27, 0, 0.04, 0.36, 0.48, 'chestOak', { stretchUV: true, parent: chestRoot, interactable: chestToggleInteract });
+    const chestLidPivot = engine.addNode({ pos: [0, 0.45, -0.23] }, chestRoot);
+    box(0, 0.03, 0.23, 0.94, 0.055, 0.52, 'chestOak', { stretchUV: true, parent: chestLidPivot, interactable: chestToggleInteract });
+    box(0, 0.062, 0.23, 0.84, 0.015, 0.42, 'woodDark', { parent: chestLidPivot });
+    box(0, 0.005, 0.485, 0.08, 0.06, 0.02, 'brassPolished', { parent: chestLidPivot });
+    box(0, 0.36, 0.245, 0.10, 0.06, 0.02, 'brassPolished', { parent: chestRoot });
+    [-0.455, 0.455].forEach((hx) => {
+      box(hx, 0.30, 0, 0.02, 0.04, 0.14, 'brassPolished', { parent: chestRoot });
+    });
+    const chestFlashMount = engine.addNode({ pos: [-0.22, 0.155, -0.05], rot: [0, 0.42, 0] }, chestRoot);
+    const chestFlashModel = build3DFlashlight(chestFlashMount, {
+      getLabel: () => '🔦 Pegar Lanterna Tática 3D do Baú (Tipo 1)',
+      onInteract: () => state.chestOpen && callbacks.onTakeFlashlightFromChest && callbacks.onTakeFlashlightFromChest(1)
+    });
+    const chestFlash2Mount = engine.addNode({ pos: [-0.22, 0.155, 0.11], rot: [0, -0.32, 0], scale: [0.85, 0.85, 0.85] }, chestRoot);
+    const chestFlash2Model = build3DFlashlight(chestFlash2Mount, {
+      getLabel: () => '🔦 Pegar Lanterna Militar Compacta do Baú (Tipo 2)',
+      onInteract: () => state.chestOpen && callbacks.onTakeFlashlightFromChest && callbacks.onTakeFlashlightFromChest(2)
+    });
+    const chestPotinhoGroup = [];
+    for (let pi = 0; pi < 3; pi++) {
+      const pNode = engine.addNode({
+        pos: [0.06 + pi * 0.11, 0.16, 0.04],
+        mesh: potinhoAsset ? potinhoAsset.mesh : engine.cylinder(0.038, 0.034, 0.075, 12),
+        tex: potinhoAsset ? potinhoAsset.tex : 'potinhoLabel',
+        visible: false,
+        interactable: {
+          getLabel: () => '🥣 Pegar Potinho do Baú',
+          onInteract: () => state.chestOpen && callbacks.onTakePotinhoFromChest && callbacks.onTakePotinhoFromChest()
+        }
+      }, chestRoot);
+      chestPotinhoGroup.push(pNode);
+    }
+    const chestKeyNode = box(0.24, 0.14, -0.08, 0.08, 0.02, 0.14, 'brassPolished', {
+      parent: chestRoot,
+      visible: false,
+      interactable: {
+        getLabel: () => '🔑 Pegar Chave do Portão do Baú',
+        onInteract: () => state.chestOpen && callbacks.onTakeKeyFromChest && callbacks.onTakeKeyFromChest()
+      }
+    });
+    engine.addCollider(2.35, 3.35, -4.72, -4.12, { minY: 0, maxY: 0.7, active: true });
+
+    // Realistic Steel Filing Cabinet rotated to face -X in exact same orientation as Office Desk (East wall x = 6.08, z = -4.28)!
+    const cabRoot = engine.addNode({ pos: [6.08, 0, -4.28] });
+    box(0.03, 0.68, 0, 0.54, 1.36, 0.58, 'metal', { color: [0.46, 0.50, 0.49], parent: cabRoot });
+    box(0, 1.375, 0, 0.58, 0.03, 0.60, 'metal', { color: [0.38, 0.42, 0.41], parent: cabRoot });
+    [0.20, 0.51, 0.82].forEach((dy) => {
+      box(-0.245, dy, 0, 0.025, 0.27, 0.52, 'metal', { color: [0.54, 0.58, 0.57], parent: cabRoot });
+      box(-0.262, dy + 0.02, 0, 0.015, 0.025, 0.12, 'chromePolished', { parent: cabRoot });
+    });
+    engine.addCollider(5.76, 6.38, -4.60, -3.96, { minY: 0, maxY: 1.45, active: true });
+    const drawerMesh = engine.box(0.50, 0.28, 0.52, true);
     const drawerNode = engine.addNode({
-      pos: [5.9, 1.05, -4.3],
+      pos: [6.04, 1.14, -4.28],
       mesh: drawerMesh,
       tex: 'metal',
       dynamic: true,
-      color: [0.75, 0.8, 0.78],
+      color: [0.68, 0.74, 0.72],
       interactable: {
-        getLabel: () => state.drawerOpen ? 'Fechar Gaveta do Arquivo' : 'Abrir Gaveta do Arquivo',
+        getLabel: () => state.drawerOpen ? '🗄 Fechar Gaveta do Arquivo' : '🗄 Abrir Gaveta do Arquivo',
         onInteract: () => {
           state.drawerOpen = !state.drawerOpen;
           global.SoundEngine.playDoorCreak(state.drawerOpen);
@@ -2259,6 +3005,7 @@
         }
       }
     });
+    box(-0.26, 0.02, 0, 0.018, 0.025, 0.12, 'chromePolished', { parent: drawerNode });
 
     buildCeilingLamp('office', 4.2, H - 0.18, -2.9, [0.95, 0.88, 0.68], 6.5, true);
     buildWallSwitch('sw_office', 'Escritório', ['office'], { x: 2.01, y: 1.28, z: -2.15, axis: 'x', dir: 1 });
@@ -2277,18 +3024,157 @@
 
     buildWindowWithCurtains({
       id: 'kitchen-win', name: 'Cortina da Cozinha', axis: 'x',
-      x: 6.45, z: 1.65, interiorSide: -1, width: 1.18, bottomY: 0.95, topY: 2.25, pullSide: 1, realExterior: true
+      x: 6.45, z: 1.65, interiorSide: -1, width: 1.18, bottomY: 0.95, topY: 2.25, pullSide: 1,
+      hemBottomY: 1.05, realExterior: true
     });
 
-    // 3D Deep Hollow Refrigerator (North-East corner, real depth + 3 shelves + 6 Potinhos!)
-    const potinhoAsset = global.PotinhoAsset ? global.PotinhoAsset.createAsset(engine) : null;
+    // 3D Kitchen Pantry Shelf ('Estante da Cozinha'), Clean Plate Stack & Realistic 3D Microwave [3.85, 0, -0.20]!
+    const kShelfRoot = engine.addNode({ pos: [3.85, 0, -0.20] });
+    box(0, 0.05, 0, 1.48, 0.10, 0.48, 'woodDark', { parent: kShelfRoot }); // Base plinth
+    box(0, 0.96, -0.22, 1.44, 1.82, 0.03, 'woodDark', { parent: kShelfRoot }); // Backboard
+    box(-0.71, 0.96, 0, 0.045, 1.82, 0.46, 'woodFurniture', { parent: kShelfRoot }); // Left stile
+    box( 0.71, 0.96, 0, 0.045, 1.82, 0.46, 'woodFurniture', { parent: kShelfRoot }); // Right stile
+    box(0, 1.89, 0, 1.52, 0.06, 0.50, 'woodDark', { parent: kShelfRoot }); // Crown cap
+    box(0, 0.44, 0, 1.38, 0.72, 0.42, 'woodDark', { parent: kShelfRoot }); // Lower pantry cabinet
+    [-0.34, 0.34].forEach((dx) => {
+      box(dx, 0.44, 0.215, 0.62, 0.62, 0.02, 'doorTrim', { color: [0.88, 0.80, 0.72], parent: kShelfRoot });
+      engine.addNode({ pos: [dx * 0.35, 0.52, 0.232], rot: [Math.PI * 0.5, 0, 0], mesh: engine.cylinder(0.012, 0.012, 0.022, 10), tex: 'brassPolished' }, kShelfRoot);
+    });
+    box(0, 0.88, 0.01, 1.44, 0.045, 0.48, 'woodFurniture', { parent: kShelfRoot }); // Counter shelf (y = 0.90)
+    box(0, 1.42, 0, 1.38, 0.036, 0.40, 'woodFurniture', { parent: kShelfRoot }); // Upper shelf
+    // Upper shelf ceramic jars & spice containers
+    [-0.45, -0.28, 0.26, 0.44].forEach((jx, ji) => {
+      engine.addNode({ pos: [jx, 1.52, 0.02], mesh: engine.cylinder(0.048, 0.048, 0.14, 14), tex: 'porcelainGloss', color: ji % 2 === 0 ? [0.82, 0.88, 0.84] : [0.72, 0.44, 0.34] }, kShelfRoot);
+    });
+    engine.addCollider(3.08, 4.62, -0.46, 0.08, { minY: 0, maxY: 1.95, active: true });
 
+    // Dynamic Canvas Digital LED Display for the 3D Microwave
+    const mwGl = engine.gl;
+    const mwTex = mwGl.createTexture();
+    mwGl.bindTexture(mwGl.TEXTURE_2D, mwTex);
+    mwGl.texParameteri(mwGl.TEXTURE_2D, mwGl.TEXTURE_MIN_FILTER, mwGl.NEAREST);
+    mwGl.texParameteri(mwGl.TEXTURE_2D, mwGl.TEXTURE_MAG_FILTER, mwGl.NEAREST);
+    mwGl.texParameteri(mwGl.TEXTURE_2D, mwGl.TEXTURE_WRAP_S, mwGl.CLAMP_TO_EDGE);
+    mwGl.texParameteri(mwGl.TEXTURE_2D, mwGl.TEXTURE_WRAP_T, mwGl.CLAMP_TO_EDGE);
+    engine.textures.mwLedScreen = mwTex;
+    const mwCanvas = (typeof document !== 'undefined' && document.createElement) ? document.createElement('canvas') : null;
+    if (mwCanvas) { mwCanvas.width = 128; mwCanvas.height = 64; }
+    const mwCtx = mwCanvas && mwCanvas.getContext ? mwCanvas.getContext('2d') : null;
+    function redrawMWDisplay(secLeft) {
+      if (!mwCtx || !mwCanvas) return;
+      mwCtx.fillStyle = '#07120c';
+      mwCtx.fillRect(0, 0, 128, 64);
+      mwCtx.strokeStyle = '#1f4f38';
+      mwCtx.lineWidth = 3;
+      mwCtx.strokeRect(2, 2, 124, 60);
+      mwCtx.textAlign = 'center';
+      if (state.microwaveOn) {
+        const s = Math.max(0, Math.ceil(secLeft));
+        mwCtx.fillStyle = '#48ff94';
+        mwCtx.font = 'bold 28px monospace';
+        mwCtx.fillText(`00:0${s}`, 64, 38);
+        mwCtx.font = 'bold 11px monospace';
+        mwCtx.fillText('AQUECENDO', 64, 54);
+      } else if (state.mwPlate === 'hot') {
+        mwCtx.fillStyle = '#ffbf48';
+        mwCtx.font = 'bold 20px monospace';
+        mwCtx.fillText('PRONTO!', 64, 36);
+        mwCtx.font = '10px monospace';
+        mwCtx.fillText('PEGUE O PRATO', 64, 53);
+      } else {
+        mwCtx.fillStyle = '#4ea87b';
+        mwCtx.font = 'bold 22px monospace';
+        mwCtx.fillText('--:--', 64, 38);
+        mwCtx.font = '10px monospace';
+        mwCtx.fillText('MICRO-ONDAS', 64, 54);
+      }
+      mwCtx.textAlign = 'left';
+      mwGl.bindTexture(mwGl.TEXTURE_2D, mwTex);
+      mwGl.texImage2D(mwGl.TEXTURE_2D, 0, mwGl.RGBA, mwGl.RGBA, mwGl.UNSIGNED_BYTE, mwCanvas);
+    }
+
+    // Realistic 3D Stainless-Steel & Smoked-Glass Microwave on Kitchen Estante [-0.22, 0.905, 0.03]
+    const mwRoot = engine.addNode({ pos: [-0.22, 0.905, 0.03] }, kShelfRoot);
+    const mwInteract = {
+      getLabel: () => {
+        if (state.microwaveOn) return `🍲 Micro-ondas aquecendo... (${Math.ceil(state.microwaveTimer)}s)`;
+        if (state.mwPlate === 'hot' && !state.heldPlate) return '🍽 Pegar Prato com Comida Quente do Micro-ondas';
+        if (state.heldPlate === 'raw' && !state.mwPlate) return '🍲 Colocar Prato no Micro-ondas e Esquentar (7s • 1.2W)';
+        if (state.heldPlate === 'clean' || state.tablePlate === 'clean') return '🍲 Micro-ondas (Coloque comida do potinho no prato antes!)';
+        return '🍲 Micro-ondas 3D (Pegue um prato do escorredor, monte na mesa e traga aqui)';
+      },
+      onInteract: () => {
+        if (state.microwaveOn) return;
+        if (state.mwPlate === 'hot') {
+          if (state.heldPlate) {
+            global.SoundEngine.playLockedRattle();
+            callbacks.onSubtitle && callbacks.onSubtitle('Suas mãos já estão segurando um prato! Coloque-o na mesa/pia antes.');
+            return;
+          }
+          state.mwPlate = null;
+          state.heldPlate = 'hot';
+          syncAllPlates();
+          redrawMWDisplay(0);
+          global.SoundEngine.playSwitchClick();
+          callbacks.onSubtitle && callbacks.onSubtitle('🔥 Pegou o prato com comida bem quente! Leve e coloque na mesa da cozinha para comer.');
+          return;
+        }
+        if (state.heldPlate === 'raw' && !state.mwPlate) {
+          if (!state.powerOn || !state.breakers.appliances) {
+            global.SoundEngine.playLockedRattle();
+            callbacks.onSubtitle && callbacks.onSubtitle('⚡ Micro-ondas sem energia! Verifique o gerador e o disjuntor de Eletrodomésticos.');
+            return;
+          }
+          state.heldPlate = null;
+          state.mwPlate = 'cooking';
+          state.microwaveOn = true;
+          state.microwaveTimer = 7.0;
+          syncAllPlates();
+          redrawMWDisplay(7.0);
+          global.SoundEngine.playSwitchClick();
+          callbacks.onSubtitle && callbacks.onSubtitle('⏳ Esquentando comida no micro-ondas por 7 segundos (1.2W)...');
+          return;
+        }
+        callbacks.onSubtitle && callbacks.onSubtitle('Pegue um prato do escorredor, coloque comida do potinho na mesa e traga aqui.');
+      }
+    };
+    // Hollow Microwave Housing (outer stainless shell, illuminated inner chamber)
+    box(0, 0.015, 0, 0.56, 0.025, 0.36, 'chromePolished', { color: [0.35, 0.38, 0.42], parent: mwRoot }); // Bottom base + feet
+    box(0, 0.325, 0, 0.56, 0.025, 0.36, 'chromePolished', { color: [0.76, 0.80, 0.84], parent: mwRoot }); // Top roof
+    box(-0.265, 0.17, 0, 0.03, 0.29, 0.36, 'chromePolished', { color: [0.74, 0.78, 0.82], parent: mwRoot }); // Left outer wall
+    box(0, 0.17, -0.165, 0.56, 0.29, 0.03, 'metal', { color: [0.22, 0.24, 0.26], parent: mwRoot }); // Back wall
+    box(0.08, 0.17, -0.01, 0.02, 0.28, 0.32, 'whitePorcelain', { color: [0.75, 0.78, 0.80], parent: mwRoot }); // Inner cavity divider
+    box(-0.08, 0.17, -0.145, 0.31, 0.26, 0.01, 'whitePorcelain', { color: [0.85, 0.88, 0.90], parent: mwRoot, interactable: mwInteract }); // Cavity back liner
+    // Side Digital Control Keypad + Live LED Display (right side x = 0.185)
+    box(0.185, 0.17, 0.02, 0.17, 0.29, 0.32, 'metal', { color: [0.11, 0.12, 0.14], parent: mwRoot, interactable: mwInteract });
+    box(0.185, 0.245, 0.182, 0.125, 0.065, 0.008, 'mwLedScreen', { stretchUV: true, emissive: 0.85, parent: mwRoot, interactable: mwInteract }); // Digital Timer LED
+    for (let bi = 0; bi < 6; bi++) {
+      box(0.15 + (bi % 2) * 0.065, 0.16 - Math.floor(bi / 2) * 0.036, 0.182, 0.042, 0.022, 0.008, 'metal', { color: [0.32, 0.35, 0.38], parent: mwRoot });
+    }
+    box(0.185, 0.055, 0.182, 0.115, 0.028, 0.010, 'clothesFabric', { color: [0.18, 0.76, 0.38], parent: mwRoot, interactable: mwInteract }); // Start button
+    // Warm Cavity Bulb & Point Light inside Microwave
+    const mwBulb = box(-0.08, 0.295, 0, 0.08, 0.015, 0.08, 'lampGlow', { color: [1.0, 0.75, 0.35], emissive: 0.0, dynamic: true, parent: mwRoot });
+    const mwLight = engine.addLight([3.55, 1.08, -0.17], [1.0, 0.72, 0.32], 2.2, false);
+    // Spinning Glass Turntable + Plate Inside Microwave
+    const mwTurntable = engine.addNode({ pos: [-0.08, 0.034, 0.02], dynamic: true }, mwRoot);
+    engine.addNode({ pos: [0, 0, 0], mesh: engine.cylinder(0.125, 0.125, 0.010, 20), tex: 'chromePolished', color: [0.78, 0.92, 0.96] }, mwTurntable);
+    const mwPlate = buildPlateModel(mwTurntable, mwInteract);
+    mwPlate.root.pos[1] = 0.008;
+    mwPlate.root.visible = false;
+    // Framed Smoked-Glass Microwave Door (with open window frame so spinning food & glow are visible!)
+    const mwDoorPivot = engine.addNode({ pos: [-0.25, 0.17, 0.175], dynamic: true }, mwRoot);
+    box(0.17,  0.125, 0, 0.34, 0.035, 0.018, 'metal', { color: [0.12, 0.13, 0.15], parent: mwDoorPivot, interactable: mwInteract }); // Top rail
+    box(0.17, -0.125, 0, 0.34, 0.035, 0.018, 'metal', { color: [0.12, 0.13, 0.15], parent: mwDoorPivot, interactable: mwInteract }); // Bottom rail
+    box(0.025, 0, 0, 0.05, 0.22, 0.018, 'metal', { color: [0.12, 0.13, 0.15], parent: mwDoorPivot, interactable: mwInteract }); // Left stile
+    box(0.315, 0, 0, 0.05, 0.22, 0.018, 'metal', { color: [0.12, 0.13, 0.15], parent: mwDoorPivot, interactable: mwInteract }); // Right stile
+    box(0.32, 0, 0.020, 0.016, 0.20, 0.020, 'chromePolished', { parent: mwDoorPivot, interactable: mwInteract }); // Chrome door handle
+    redrawMWDisplay(0);
     // Outer & inner hollow walls of the fridge (facing West -X)
     box(6.22, 0.97, 0.18, 0.08, 1.94, 0.84, 'whitePorcelain', { color: [0.92, 0.96, 0.94] }); // Back outer
     box(6.16, 0.97, 0.18, 0.04, 1.78, 0.72, 'whitePorcelain', {
       color: [0.85, 0.95, 0.94],
       interactable: {
-        getLabel: () => state.fridgeOpen ? 'Interior da Geladeira (Colocar Potinho)' : 'Abrir Geladeira',
+        getLabel: () => state.fridgeOpen ? 'Interior da Geladeira (Colocar Potinho)' : 'Interior da Geladeira',
         onInteract: () => {
           if (!state.fridgeOpen) return;
           callbacks.onPlacePotinhoInFridge && callbacks.onPlacePotinhoInFridge(-1);
@@ -2360,13 +3246,20 @@
       tex: 'whitePorcelain',
       color: [0.92, 0.96, 0.94],
       interactable: {
-        getLabel: () => state.fridgeOpen ? 'Fechar Geladeira' : 'Abrir Geladeira',
+        getLabel: () => {
+          if (!state.powerOn || !state.breakers.appliances) return '🔒 Geladeira Sem Energia (Ligue gerador/disjuntor Eletro)';
+          return state.fridgeOpen ? 'Fechar Geladeira' : 'Abrir Geladeira';
+        },
         onInteract: () => {
+          if (!state.fridgeOpen && (!state.powerOn || !state.breakers.appliances)) {
+            global.SoundEngine.playLockedRattle();
+            callbacks.onSubtitle && callbacks.onSubtitle('⚡ A geladeira tem trava magnética e só abre quando há energia (verifique gerador e disjuntor Eletrodomésticos)!');
+            return;
+          }
           state.fridgeOpen = !state.fridgeOpen;
-          fridgeLight.enabled = state.fridgeOpen;
-          fridgeBulb.emissive = state.fridgeOpen ? 0.95 : 0.0;
+          applyPowerRules();
           global.SoundEngine.playFridgeDoor(state.fridgeOpen);
-          global.SoundEngine.setFreezerMotor(state.fridgeOpen);
+          global.SoundEngine.setFreezerMotor(state.fridgeOpen && state.powerOn && state.breakers.appliances);
           const count = state.potinhos.filter((p) => p.present).length;
           callbacks.onSubtitle && callbacks.onSubtitle(
             state.fridgeOpen
@@ -2384,28 +3277,97 @@
     box(0.055, 1.15, 0.40, 0.07, 0.06, 0.68, 'whitePorcelain', { color: [0.75, 0.88, 0.86], parent: fridgePivot });
     box(0.055, 0.65, 0.40, 0.07, 0.06, 0.68, 'whitePorcelain', { color: [0.75, 0.88, 0.86], parent: fridgePivot });
 
-    // Realistic 3D Kitchen Counter + Hollow Stainless Steel Sink + Gooseneck Faucet + Animated Water (East wall x = 6.02, z = 2.15)
+    // Realistic 3D Kitchen Counter + Hollow Openable Under-Sink Cabinet + Stainless Steel Sink + Sprayer Faucet + Dish Rack!
     const kSinkRoot = engine.addNode({ pos: [6.02, 0, 2.15] });
-    // Lower cabinetry + doors + brushed brass knobs + recessed kickplate
+    const kCabInteract = {
+      getLabel: () => state.kitchenSinkCabOpen ? '🚪 Fechar Armário da Pia' : '🚪 Abrir Armário embaixo da Pia',
+      onInteract: () => {
+        state.kitchenSinkCabOpen = !state.kitchenSinkCabOpen;
+        global.SoundEngine.playDoorCreak(state.kitchenSinkCabOpen, 'wood');
+      }
+    };
+    // Hollow Under-Sink Cabinet carcass (floor, back, sides, interior shelf, cleaning bottles!)
     box(-0.04, 0.04, 0, 0.66, 0.08, 1.44, 'woodDark', { parent: kSinkRoot });
-    box(0, 0.44, 0, 0.72, 0.74, 1.48, 'woodFurniture', { parent: kSinkRoot });
-    [-0.36, 0.36].forEach((dz) => {
-      box(-0.37, 0.44, dz, 0.02, 0.62, 0.64, 'doorTrim', { color: [0.88, 0.82, 0.74], parent: kSinkRoot });
-      engine.addNode({ pos: [-0.39, 0.56, dz * 0.45], rot: [0, 0, Math.PI * 0.5], mesh: engine.cylinder(0.012, 0.012, 0.025, 10), tex: 'brassPolished' }, kSinkRoot);
-    });
+    box(0.0, 0.10, 0, 0.70, 0.03, 1.44, 'woodFurniture', { parent: kSinkRoot }); // Bottom interior floor
+    box(0.34, 0.44, 0, 0.03, 0.74, 1.46, 'woodDark', { parent: kSinkRoot }); // Back wall
+    box(0.0, 0.44, -0.71, 0.72, 0.74, 0.04, 'woodFurniture', { parent: kSinkRoot }); // South side wall
+    box(0.0, 0.44,  0.71, 0.72, 0.74, 0.04, 'woodFurniture', { parent: kSinkRoot }); // North side wall
+    box(0.02, 0.42, 0, 0.62, 0.028, 1.38, 'woodFurniture', { parent: kSinkRoot }); // Interior middle shelf
+    // Interior cleaning bottles visible inside open under-sink cabinet
+    engine.addNode({ pos: [-0.06, 0.21, -0.35], mesh: engine.cylinder(0.042, 0.046, 0.20, 12), tex: 'whitePorcelain', color: [0.22, 0.68, 0.88] }, kSinkRoot);
+    engine.addNode({ pos: [ 0.04, 0.20, -0.18], mesh: engine.cylinder(0.038, 0.042, 0.18, 12), tex: 'whitePorcelain', color: [0.92, 0.85, 0.25] }, kSinkRoot);
+    engine.addNode({ pos: [-0.02, 0.54,  0.34], mesh: engine.cylinder(0.036, 0.040, 0.19, 12), tex: 'whitePorcelain', color: [0.25, 0.78, 0.45] }, kSinkRoot);
+    // Twin Swinging Under-Sink Cabinet Doors (hinged outward at -Z / +Z front corners)
+    const kCabLeftPivot = engine.addNode({ pos: [-0.36, 0.44, -0.69], dynamic: true }, kSinkRoot);
+    box(0, 0, 0.34, 0.024, 0.68, 0.66, 'doorTrim', { color: [0.88, 0.82, 0.74], parent: kCabLeftPivot, interactable: kCabInteract });
+    engine.addNode({ pos: [-0.02, 0.14, 0.56], rot: [0, 0, Math.PI * 0.5], mesh: engine.cylinder(0.011, 0.011, 0.024, 10), tex: 'brassPolished', interactable: kCabInteract }, kCabLeftPivot);
+    const kCabRightPivot = engine.addNode({ pos: [-0.36, 0.44, 0.69], dynamic: true }, kSinkRoot);
+    box(0, 0, -0.34, 0.024, 0.68, 0.66, 'doorTrim', { color: [0.88, 0.82, 0.74], parent: kCabRightPivot, interactable: kCabInteract });
+    engine.addNode({ pos: [-0.02, 0.14, -0.56], rot: [0, 0, Math.PI * 0.5], mesh: engine.cylinder(0.011, 0.011, 0.024, 10), tex: 'brassPolished', interactable: kCabInteract }, kCabRightPivot);
     // Granite/Stone Countertop surrounding open recessed sink bowl (x: -0.28..+0.24, z: -0.34..+0.34)
-    box(0, 0.835, -0.54, 0.76, 0.055, 0.44, 'concrete', { color: [0.68, 0.72, 0.70], parent: kSinkRoot }); // South wing counter
-    box(0, 0.835,  0.54, 0.76, 0.055, 0.44, 'concrete', { color: [0.68, 0.72, 0.70], parent: kSinkRoot }); // North wing counter
-    box( 0.28, 0.835, 0, 0.20, 0.055, 0.64, 'concrete', { color: [0.68, 0.72, 0.70], parent: kSinkRoot }); // Rear deck behind sink
-    box(-0.29, 0.835, 0, 0.18, 0.055, 0.64, 'concrete', { color: [0.68, 0.72, 0.70], parent: kSinkRoot }); // Front rim
+    box(0, 0.835, -0.54, 0.76, 0.055, 0.44, 'concrete', { color: [0.72, 0.76, 0.74], parent: kSinkRoot });
+    box(0, 0.835,  0.54, 0.76, 0.055, 0.44, 'concrete', { color: [0.72, 0.76, 0.74], parent: kSinkRoot });
+    box( 0.28, 0.835, 0, 0.20, 0.055, 0.64, 'concrete', { color: [0.72, 0.76, 0.74], parent: kSinkRoot });
+    box(-0.29, 0.835, 0, 0.18, 0.055, 0.64, 'concrete', { color: [0.72, 0.76, 0.74], parent: kSinkRoot });
+    box(0.35, 0.90, 0, 0.03, 0.10, 1.48, 'concrete', { color: [0.64, 0.68, 0.66], parent: kSinkRoot }); // Granite backsplash
+    // Dish Rack ('Escorredor') with ONLY 3 Counted Ceramic Plates on South wing of Sink Countertop!
+    const rackPlateNodes = [];
+    const dishRackInteract = {
+      getLabel: () => {
+        if (state.heldPlate === 'clean' && state.rackPlatesLeft < 3) {
+          return `🍽 Guardar Prato Limpo no Escorredor (${state.rackPlatesLeft}/3)`;
+        }
+        if (state.rackPlatesLeft <= 0) {
+          return '🍽 Escorredor Vazio (0/3 pratos — Lave os sujos na pia!)';
+        }
+        return `🍽 Pegar Prato do Escorredor (Restam ${state.rackPlatesLeft}/3)`;
+      },
+      onInteract: () => {
+        if (state.heldPlate === 'clean' && state.rackPlatesLeft < 3) {
+          state.heldPlate = null;
+          state.rackPlatesLeft++;
+          syncAllPlates();
+          global.SoundEngine.playSwitchClick();
+          callbacks.onSubtitle && callbacks.onSubtitle(`🍽 Prato guardado no escorredor (${state.rackPlatesLeft}/3 pratos limpos).`);
+          return;
+        }
+        if (state.heldPlate) {
+          global.SoundEngine.playLockedRattle();
+          callbacks.onSubtitle && callbacks.onSubtitle('Suas mãos já estão segurando um prato! Coloque na mesa, micro-ondas ou pia primeiro.');
+          return;
+        }
+        if (state.rackPlatesLeft <= 0) {
+          global.SoundEngine.playLockedRattle();
+          callbacks.onSubtitle && callbacks.onSubtitle('🍽 O escorredor está vazio (0/3)! Só existem 3 pratos na casa — lave os pratos sujos na pia.');
+          return;
+        }
+        state.rackPlatesLeft--;
+        state.heldPlate = 'clean';
+        syncAllPlates();
+        global.SoundEngine.playSwitchClick();
+        callbacks.onSubtitle && callbacks.onSubtitle(`🍽 Pegou 1 prato do escorredor (Restam ${state.rackPlatesLeft}/3 no escorredor). Leve para a mesa!`);
+      }
+    };
+    box(-0.02, 0.87, 0.52, 0.34, 0.02, 0.32, 'chromePolished', { parent: kSinkRoot, interactable: dishRackInteract });
+    [-0.08, 0, 0.08].forEach((pz) => {
+      const rpNode = engine.addNode({
+        pos: [-0.02, 0.94, 0.52 + pz],
+        rot: [0, 0, Math.PI * 0.5],
+        mesh: engine.cylinder(0.095, 0.095, 0.014, 16),
+        tex: 'porcelainGloss',
+        dynamic: true,
+        interactable: dishRackInteract
+      }, kSinkRoot);
+      rackPlateNodes.push(rpNode);
+    });
     // Hollow Stainless Steel Sink Basin walls & drain strainer
-    box(0, 0.66, 0, 0.44, 0.025, 0.66, 'chromePolished', { color: [0.76, 0.80, 0.82], parent: kSinkRoot }); // Basin floor
-    box(-0.21, 0.75, 0, 0.02, 0.17, 0.66, 'chromePolished', { color: [0.72, 0.76, 0.78], parent: kSinkRoot }); // Front inner wall
-    box( 0.21, 0.75, 0, 0.02, 0.17, 0.66, 'chromePolished', { color: [0.72, 0.76, 0.78], parent: kSinkRoot }); // Back inner wall
+    box(0, 0.66, 0, 0.44, 0.025, 0.66, 'chromePolished', { color: [0.76, 0.80, 0.82], parent: kSinkRoot });
+    box(-0.21, 0.75, 0, 0.02, 0.17, 0.66, 'chromePolished', { color: [0.72, 0.76, 0.78], parent: kSinkRoot });
+    box( 0.21, 0.75, 0, 0.02, 0.17, 0.66, 'chromePolished', { color: [0.72, 0.76, 0.78], parent: kSinkRoot });
     box(0, 0.75, -0.32, 0.44, 0.17, 0.02, 'chromePolished', { color: [0.72, 0.76, 0.78], parent: kSinkRoot });
     box(0, 0.75,  0.32, 0.44, 0.17, 0.02, 'chromePolished', { color: [0.72, 0.76, 0.78], parent: kSinkRoot });
-    engine.addNode({ pos: [0, 0.675, 0], mesh: engine.cylinder(0.036, 0.036, 0.008, 14), tex: 'metal', color: [0.18, 0.20, 0.22] }, kSinkRoot); // Drain
-    // High-Arc Chrome Gooseneck Faucet + Twin Mixer Handles + Soap Dispenser + Dish Rack!
+    engine.addNode({ pos: [0, 0.675, 0], mesh: engine.cylinder(0.036, 0.036, 0.008, 14), tex: 'metal', color: [0.18, 0.20, 0.22] }, kSinkRoot);
+    // High-Arc Chrome Gooseneck Faucet + Twin Mixer Handles + Soap Dispenser
     const kSinkInteract = {
       getLabel: () => state.kitchenSinkOn ? '🚰 Fechar Torneira da Cozinha' : '🚰 Abrir Torneira da Pia (Cozinha)',
       onInteract: () => {
@@ -2421,7 +3383,7 @@
     [-0.12, 0.12].forEach((hz) => {
       engine.addNode({ pos: [0.25, 0.88, hz], mesh: engine.cylinder(0.018, 0.020, 0.04, 10), tex: 'chromePolished', interactable: kSinkInteract }, kSinkRoot);
     });
-    engine.addNode({ pos: [0.26, 0.91, -0.46], mesh: engine.cylinder(0.032, 0.034, 0.14, 12), tex: 'whitePorcelain', color: [0.42, 0.72, 0.65] }, kSinkRoot); // Soap bottle
+    engine.addNode({ pos: [0.26, 0.91, -0.46], mesh: engine.cylinder(0.032, 0.034, 0.14, 12), tex: 'whitePorcelain', color: [0.42, 0.72, 0.65] }, kSinkRoot);
     const kitchenStream = engine.addNode({
       pos: [0.06, 0.82, 0],
       mesh: engine.cylinder(0.008, 0.012, 0.30, 10),
@@ -2431,77 +3393,48 @@
       dynamic: true,
       visible: false
     }, kSinkRoot);
-    engine.addCollider(5.64, 6.42, 1.40, 2.90, { minY: 0, maxY: 1.0, active: true });
 
-    // Home-Style Residential Oak Storage Chest ('Baú de Casa') moved AWAY from fridge to x = 2.68, z = 0.05!
-    // Silent open/close toggle ONLY (no popup/message spam!), plus physical 3D items inside to grab/store!
-    const chestRoot = engine.addNode({ pos: [2.68, 0, 0.05], dynamic: true });
-    const chestToggleInteract = {
-      getLabel: () => state.chestOpen ? '📦 Fechar Baú' : '📦 Abrir Baú',
+    // Dirty Plate Placement & 3D Animated Dishwashing Sponge inside Kitchen Sink Basin!
+    const sinkWashInteract = {
+      getLabel: () => {
+        if (state.sinkPlate === 'washing') return '🧽 Lavando o prato na pia...';
+        if (state.heldPlate === 'dirty' && !state.sinkPlate) return '🧽 Colocar Prato Sujo na Pia e Lavar';
+        return '🚰 Pia da Cozinha (Traga um prato sujo para lavar)';
+      },
       onInteract: () => {
-        state.chestOpen = !state.chestOpen;
-        global.SoundEngine.playDoorCreak(state.chestOpen, 'wood');
+        if (state.heldPlate === 'dirty' && !state.sinkPlate) {
+          state.heldPlate = null;
+          state.sinkPlate = 'washing';
+          state.plateWashTimer = 3.2;
+          state.kitchenSinkOn = true;
+          global.SoundEngine.setSinkWater(true);
+          global.SoundEngine.playCurtainSwish();
+          syncAllPlates();
+          callbacks.onSubtitle && callbacks.onSubtitle('🧽 Lavando o prato com esponja e sabão na pia...');
+        } else {
+          callbacks.onSubtitle && callbacks.onSubtitle('Use um prato sujo após comer para lavar na pia.');
+        }
       }
     };
-    const chestTrayInteract = {
-      getLabel: () => '📦 Guardar Item da Mochila no Baú',
-      onInteract: () => {
-        if (!state.chestOpen) {
-          state.chestOpen = true;
-          global.SoundEngine.playDoorCreak(true, 'wood');
-          return;
-        }
-        callbacks.onDepositChestItem && callbacks.onDepositChestItem();
-      }
-    };
-    box(0, 0.04, 0, 0.88, 0.08, 0.48, 'woodDark', { parent: chestRoot });
-    box(0, 0.10, 0, 0.84, 0.04, 0.44, 'woodFurniture', { parent: chestRoot, interactable: chestTrayInteract }); // Click floor inside to store item
-    box(0, 0.27, -0.22, 0.90, 0.36, 0.04, 'chestOak', { stretchUV: true, parent: chestRoot, interactable: chestToggleInteract });
-    box(0, 0.27,  0.22, 0.90, 0.36, 0.04, 'chestOak', { stretchUV: true, parent: chestRoot, interactable: chestToggleInteract });
-    box(-0.43, 0.27, 0, 0.04, 0.36, 0.48, 'chestOak', { stretchUV: true, parent: chestRoot, interactable: chestToggleInteract });
-    box( 0.43, 0.27, 0, 0.04, 0.36, 0.48, 'chestOak', { stretchUV: true, parent: chestRoot, interactable: chestToggleInteract });
-    const chestLidPivot = engine.addNode({ pos: [0, 0.45, -0.23] }, chestRoot);
-    box(0, 0.03, 0.23, 0.94, 0.055, 0.52, 'chestOak', { stretchUV: true, parent: chestLidPivot, interactable: chestToggleInteract });
-    box(0, 0.062, 0.23, 0.84, 0.015, 0.42, 'woodDark', { parent: chestLidPivot });
-    box(0, 0.005, 0.485, 0.08, 0.06, 0.02, 'brassPolished', { parent: chestLidPivot });
-    box(0, 0.36, 0.245, 0.10, 0.06, 0.02, 'brassPolished', { parent: chestRoot });
-    [-0.455, 0.455].forEach((hx) => {
-      box(hx, 0.30, 0, 0.02, 0.04, 0.14, 'brassPolished', { parent: chestRoot });
-    });
-    // 2 Flashlights inside the Chest ('Lanterna Tática' + 'Lanterna Militar Compacta') + Stored Potinhos & Key!
-    const chestFlashMount = engine.addNode({ pos: [-0.22, 0.155, -0.05], rot: [0, 0.42, 0] }, chestRoot);
-    const chestFlashModel = build3DFlashlight(chestFlashMount, {
-      getLabel: () => '🔦 Pegar Lanterna Tática 3D do Baú (Tipo 1)',
-      onInteract: () => state.chestOpen && callbacks.onTakeFlashlightFromChest && callbacks.onTakeFlashlightFromChest(1)
-    });
-    const chestFlash2Mount = engine.addNode({ pos: [-0.22, 0.155, 0.11], rot: [0, -0.32, 0], scale: [0.85, 0.85, 0.85] }, chestRoot);
-    const chestFlash2Model = build3DFlashlight(chestFlash2Mount, {
-      getLabel: () => '🔦 Pegar Lanterna Militar Compacta do Baú (Tipo 2)',
-      onInteract: () => state.chestOpen && callbacks.onTakeFlashlightFromChest && callbacks.onTakeFlashlightFromChest(2)
-    });
-    const chestPotinhoGroup = [];
-    for (let pi = 0; pi < 3; pi++) {
-      const pNode = engine.addNode({
-        pos: [0.06 + pi * 0.11, 0.16, 0.04],
-        mesh: potinhoAsset ? potinhoAsset.mesh : engine.cylinder(0.038, 0.034, 0.075, 12),
-        tex: potinhoAsset ? potinhoAsset.tex : 'potinhoLabel',
-        visible: false,
-        interactable: {
-          getLabel: () => '🥣 Pegar Potinho do Baú',
-          onInteract: () => state.chestOpen && callbacks.onTakePotinhoFromChest && callbacks.onTakePotinhoFromChest()
-        }
-      }, chestRoot);
-      chestPotinhoGroup.push(pNode);
-    }
-    const chestKeyNode = box(0.24, 0.14, -0.08, 0.08, 0.02, 0.14, 'brassPolished', {
-      parent: chestRoot,
+    const sinkPlate = buildPlateModel(kSinkRoot, sinkWashInteract);
+    sinkPlate.root.pos = [-0.02, 0.675, 0];
+    sinkPlate.root.visible = false;
+    // Interactive basin click pad when holding a dirty plate
+    const sinkWashPad = box(-0.02, 0.72, 0, 0.32, 0.08, 0.42, 'chromePolished', {
+      noDraw: true,
+      dynamic: true,
       visible: false,
-      interactable: {
-        getLabel: () => '🔑 Pegar Chave do Portão do Baú',
-        onInteract: () => state.chestOpen && callbacks.onTakeKeyFromChest && callbacks.onTakeKeyFromChest()
-      }
+      parent: kSinkRoot,
+      interactable: sinkWashInteract
     });
-    engine.addCollider(2.18, 3.18, -0.24, 0.34, { minY: 0, maxY: 0.7, active: true });
+    // Animated 3D Scrubbing Hand + Yellow/Green Kitchen Sponge + Soap Suds
+    const sinkSpongeNode = engine.addNode({ pos: [-0.02, 0.72, 0], dynamic: true, visible: false }, kSinkRoot);
+    box(0, 0, 0, 0.085, 0.028, 0.056, 'clothesFabric', { color: [0.96, 0.86, 0.22], parent: sinkSpongeNode }); // Yellow sponge
+    box(0, -0.015, 0, 0.085, 0.008, 0.056, 'clothesFabric', { color: [0.16, 0.56, 0.24], parent: sinkSpongeNode }); // Green abrasive pad
+    box(-0.04, 0.025, 0, 0.065, 0.036, 0.055, 'whitePorcelain', { color: handCol, parent: sinkSpongeNode }); // Scrubbing hand
+    engine.addNode({ pos: [0.02, 0.005, 0.02], mesh: engine.cylinder(0.038, 0.038, 0.014, 14), tex: 'porcelainGloss', color: [0.96, 1.0, 1.0], emissive: 0.22 }, sinkSpongeNode);
+
+    engine.addCollider(5.64, 6.42, 1.40, 2.90, { minY: 0, maxY: 1.0, active: true });
 
     // Realistic 3D Kitchen Dining Table & Detailed Chairs (x = 3.65, z = 2.15)
     const tblRoot = engine.addNode({ pos: [3.65, 0, 2.15] });
@@ -2515,8 +3448,111 @@
       engine.addNode({ pos: [lx, 0.37, lz], mesh: engine.cylinder(0.036, 0.022, 0.74, 12), tex: 'woodDark' }, tblRoot);
     });
     box(0, 0.790, 0, 0.32, 0.008, 0.84, 'bedSheet', { color: [0.88, 0.84, 0.76], parent: tblRoot });
-    engine.addNode({ pos: [0, 0.802, -0.08], mesh: engine.cylinder(0.11, 0.08, 0.024, 16), tex: 'porcelainGloss' }, tblRoot);
     engine.addNode({ pos: [0.28, 0.83, 0.14], mesh: engine.cylinder(0.042, 0.036, 0.085, 14), tex: 'porcelainGloss', color: [0.88, 0.76, 0.62] }, tblRoot);
+
+    // Interactive Dinner Plate Slot on the Kitchen Table (Place -> Add Potinho -> Pick up to Heat -> Set Hot -> Eat -> Dirty!)
+    const tablePlateInteract = {
+      getLabel: () => {
+        if (!state.tablePlate && state.heldPlate === 'clean') return '🍽 Colocar Prato Limpo na Mesa';
+        if (!state.tablePlate && state.heldPlate === 'hot') return '🔥 Colocar Prato com Comida Quente na Mesa';
+        if (state.tablePlate === 'clean' && !state.heldPlate) return '🥣 Colocar Comida do Potinho no Prato';
+        if (state.tablePlate === 'raw' && !state.heldPlate) return '🍲 Pegar Prato com Comida para Esquentar no Micro-ondas';
+        if (state.tablePlate === 'hot' && !state.heldPlate) return '🍽 Comer Refeição Quente (+2 ❤️ Vida / +55% Fome)';
+        if (state.tablePlate === 'dirty' && !state.heldPlate) return '🧽 Pegar Prato Sujo para Lavar na Pia';
+        return '🍽 Mesa da Cozinha';
+      },
+      onInteract: () => {
+        if (!state.tablePlate && state.heldPlate === 'clean') {
+          state.tablePlate = 'clean';
+          state.heldPlate = null;
+          syncAllPlates();
+          global.SoundEngine.playSwitchClick();
+          callbacks.onSubtitle && callbacks.onSubtitle('🍽 Prato limpo colocado na mesa! Agora coloque comida de um Potinho no prato.');
+        } else if (state.tablePlate === 'clean' && !state.heldPlate) {
+          if (callbacks.onPutPotinhoOnPlate && !callbacks.onPutPotinhoOnPlate()) return;
+          state.tablePlate = 'raw';
+          syncAllPlates();
+          global.SoundEngine.playSwitchClick();
+          callbacks.onSubtitle && callbacks.onSubtitle('🥣 Comida colocada no prato! Pegue o prato e leve ao micro-ondas para esquentar.');
+        } else if (state.tablePlate === 'raw' && !state.heldPlate) {
+          state.heldPlate = 'raw';
+          state.tablePlate = null;
+          syncAllPlates();
+          global.SoundEngine.playSwitchClick();
+          callbacks.onSubtitle && callbacks.onSubtitle('🍲 Prato na mão! Leve até o micro-ondas na estante da cozinha.');
+        } else if (!state.tablePlate && state.heldPlate === 'hot') {
+          state.tablePlate = 'hot';
+          state.heldPlate = null;
+          syncAllPlates();
+          global.SoundEngine.playSwitchClick();
+          callbacks.onSubtitle && callbacks.onSubtitle('🔥 Refeição quente servida na mesa! Clique no prato para comer.');
+        } else if (state.tablePlate === 'hot' && !state.heldPlate) {
+          state.tablePlate = 'dirty';
+          syncAllPlates();
+          global.SoundEngine.playSwitchClick();
+          callbacks.onEatHotMeal && callbacks.onEatHotMeal();
+          callbacks.onSubtitle && callbacks.onSubtitle('😋 Delicioso! Comida quente recuperou +2 ❤️ de vida! Agora leve o prato sujo para lavar na pia.');
+        } else if (state.tablePlate === 'dirty' && !state.heldPlate) {
+          state.heldPlate = 'dirty';
+          state.tablePlate = null;
+          syncAllPlates();
+          global.SoundEngine.playSwitchClick();
+          callbacks.onSubtitle && callbacks.onSubtitle('🧽 Prato sujo na mão! Clique dentro da pia da cozinha para lavar.');
+        } else if (state.heldPlate && state.tablePlate) {
+          global.SoundEngine.playLockedRattle();
+          callbacks.onSubtitle && callbacks.onSubtitle('Já há um prato sobre a mesa! Recolha-o primeiro.');
+        }
+      }
+    };
+    const tablePlate = buildPlateModel(tblRoot, tablePlateInteract);
+    tablePlate.root.pos = [0, 0.785, 0.14];
+    tablePlate.root.visible = false;
+    const tablePlatePad = box(0, 0.80, 0.14, 0.34, 0.06, 0.34, 'metal', {
+      noDraw: true,
+      dynamic: true,
+      visible: false,
+      parent: tblRoot,
+      interactable: tablePlateInteract
+    });
+
+    function syncAllPlates() {
+      // Update 3 physical plates standing in Dish Rack (decrements visually 3 -> 2 -> 1 -> 0!)
+      for (let i = 0; i < rackPlateNodes.length; i++) {
+        rackPlateNodes[i].visible = i < state.rackPlatesLeft;
+      }
+
+      engine.player.holdingPlate = !!state.heldPlate;
+      if (state.heldPlate) {
+        handPlate.setVisual(state.heldPlate);
+      }
+
+      tablePlate.root.visible = !!state.tablePlate;
+      if (state.tablePlate) {
+        tablePlate.setVisual(state.tablePlate);
+      }
+      tablePlatePad.visible = (!state.tablePlate && (state.heldPlate === 'clean' || state.heldPlate === 'hot'));
+
+      mwPlate.root.visible = !!state.mwPlate;
+      if (state.mwPlate) {
+        mwPlate.setVisual(state.mwPlate === 'hot' ? 'hot' : 'raw');
+      }
+
+      sinkPlate.root.visible = !!state.sinkPlate;
+      if (state.sinkPlate) {
+        sinkPlate.setVisual(state.plateWashTimer > 1.2 ? 'dirty' : 'clean');
+      }
+      sinkWashPad.visible = (!state.sinkPlate && state.heldPlate === 'dirty');
+      sinkSpongeNode.visible = (state.sinkPlate === 'washing');
+
+      // Mirror summary label cleanly
+      if (state.heldPlate) state.plateState = `held_${state.heldPlate}`;
+      else if (state.mwPlate) state.plateState = state.mwPlate === 'hot' ? 'mw_hot' : 'mw_cooking';
+      else if (state.sinkPlate) state.plateState = state.sinkPlate === 'washing' ? 'sink_washing' : 'sink_dirty';
+      else if (state.tablePlate) state.plateState = `table_${state.tablePlate}`;
+      else state.plateState = 'shelf';
+    }
+    syncAllPlates();
+
     engine.addCollider(3.00, 4.30, 1.70, 2.60, { minY: 0, maxY: 0.9, active: true });
 
     [
@@ -2577,30 +3613,52 @@
     const BY = -3.2;
     const BH = 2.85;
     box(0, BY - 0.05, 0.1, 5.4, 0.1, 5.2, 'concrete', { uvScale: [4, 4] });
-    // Basement Ceiling split around shaft [x: -0.5..0.5, z: -0.1..0.9]
-    box(0, BY + BH + 0.05, 1.75, 5.4, 0.1, 1.7, 'concrete');
-    box(0, BY + BH + 0.05, -1.25, 5.4, 0.1, 2.3, 'concrete');
-    box(-1.55, BY + BH + 0.05, 0.4, 2.1, 0.1, 1.0, 'concrete');
-    box( 1.55, BY + BH + 0.05, 0.4, 2.1, 0.1, 1.0, 'concrete');
+    // Basement Ceiling split cleanly around full open stair shaft [x: -0.54..0.54, z: -0.15..2.25]
+    box(0, BY + BH + 0.05, 2.48, 5.4, 0.1, 0.46, 'concrete');
+    box(0, BY + BH + 0.05, -1.32, 5.4, 0.1, 2.35, 'concrete');
+    box(-1.62, BY + BH + 0.05, 1.05, 2.16, 0.1, 2.4, 'concrete');
+    box( 1.62, BY + BH + 0.05, 1.05, 2.16, 0.1, 2.4, 'concrete');
 
     buildWall('z', -2.5, WT, -2.6, 2.6, BY, BH, [], 'concrete');
     buildWall('z',  2.7, WT, -2.6, 2.6, BY, BH, [], 'concrete');
     buildWall('x', -2.7, WT, -2.4, 2.6, BY, BH, [], 'concrete');
     buildWall('x',  2.7, WT, -2.4, 2.6, BY, BH, [], 'concrete');
 
-    // Ladder back up to Hallway
-    box(-0.32, BY + 1.5, 0.82, 0.08, 3.0, 0.08, 'woodDark', { collide: true });
-    box( 0.32, BY + 1.5, 0.82, 0.08, 3.0, 0.08, 'woodDark', { collide: true });
-    for (let r = 0; r < 7; r++) {
-      box(0, BY + 0.35 + r * 0.4, 0.82, 0.62, 0.06, 0.06, 'woodFurniture');
-    }
-    box(0, BY + 1.4, 0.8, 0.72, 2.4, 0.18, 'woodDark', {
-      noDraw: true,
-      interactable: {
-        getLabel: () => 'Subir Escada para o Corredor',
-        onInteract: () => callbacks.onExitBasement && callbacks.onExitBasement()
-      }
+    // Walkable 11-Step 3D Wooden Staircase descending smoothly from Hallway (z=2.15, y=0) into Basement (z=-0.05, y=-3.2)
+    const stairSteps = 11;
+    const stairBaseY = BY;
+    const stairLenZ = 2.20;
+    const stairRise = Math.abs(BY) / stairSteps;
+    const stairRun = stairLenZ / stairSteps;
+    // Inclined side stringer beams
+    const stringerLen = Math.hypot(stairLenZ, Math.abs(BY));
+    const stringerPitch = Math.atan2(Math.abs(BY), stairLenZ);
+    [-0.48, 0.48].forEach((sx) => {
+      box(sx, stairBaseY * 0.5 - 0.12, 1.05, 0.06, 0.18, stringerLen, 'woodDark', {
+        rot: [-stringerPitch, 0, 0]
+      });
     });
+    // Interior-only Handrail posts & sloping banister strictly BELOW hallway floor (y <= -0.15 so ZERO pokes above trapdoor!)
+    [
+      { z: 0.02, stepY: -3.10 },
+      { z: 0.74, stepY: -2.05 },
+      { z: 1.44, stepY: -1.03 }
+    ].forEach(({ z: pz, stepY }) => {
+      box(0.47, stepY + 0.39, pz, 0.045, 0.78, 0.045, 'woodDark');
+    });
+    const railDz = 1.46, railDy = 2.12;
+    const railLen = Math.hypot(railDz, railDy);
+    const railPitch = Math.atan2(railDy, railDz);
+    box(0.47, -1.26, 0.73, 0.055, 0.045, railLen, 'woodFurniture', {
+      rot: [-railPitch, 0, 0]
+    });
+    for (let st = 0; st < stairSteps; st++) {
+      const treadY = stairBaseY + (st + 0.85) * stairRise;
+      const treadZ = -0.05 + (st + 0.5) * stairRun;
+      box(0, treadY, treadZ, 0.94, 0.055, stairRun + 0.04, 'woodFurniture');
+      // Riser board under each step
+      box(0, treadY - stairRise * 0.45, treadZ + stairRun * 0.46, 0.92, stairRise, 0.025, 'woodDark');
+    }
 
     // Basement Props: Boiler, Crates & 3D Wooden Storage Shelves with 12 Water Bottles + Food Storage!
     box(-1.95, BY + 0.9, -1.7, 0.9, 1.8, 0.9, 'metal', { collide: true });
@@ -2740,17 +3798,36 @@
       const targetTrapRot = state.trapdoorOpen ? -1.42 : 0;
       trapPivot.rot[0] += (targetTrapRot - trapPivot.rot[0]) * Math.min(1, dt * 8);
 
-      // Front door sliding deadbolt
+      // Front door & Bathroom door sliding deadbolts
       if (state.lockBolt) {
         const boltTarget = state.frontDoorLocked ? 0.47 : 0.35;
         state.lockBolt.pos[0] += (boltTarget - state.lockBolt.pos[0]) * Math.min(1, dt * 14);
       }
+      if (state.bathroomLockBolt) {
+        const bathBoltTarget = state.bathroomDoorLocked ? 0.44 : 0.32;
+        state.bathroomLockBolt.pos[2] += (bathBoltTarget - state.bathroomLockBolt.pos[2]) * Math.min(1, dt * 14);
+      }
 
-      // Fridge, Kitchen Chest Lid, Double Wardrobe Doors, Nightstand Drawer & Office Drawer (silky damped motion)
+      // Fridge, Office Chest Lid, Kitchen Under-Sink Doors, Breakers, Double Wardrobe Doors, Nightstand Drawer & Office Drawer
       const fTarget = state.fridgeOpen ? -1.55 : 0;
       fridgePivot.rot[1] += (fTarget - fridgePivot.rot[1]) * Math.min(1, dt * 9);
+      const kCabTargetL = state.kitchenSinkCabOpen ? -1.45 : 0;
+      const kCabTargetR = state.kitchenSinkCabOpen ?  1.45 : 0;
+      kCabLeftPivot.rot[1]  += (kCabTargetL - kCabLeftPivot.rot[1])  * Math.min(1, dt * 8.5);
+      kCabRightPivot.rot[1] += (kCabTargetR - kCabRightPivot.rot[1]) * Math.min(1, dt * 8.5);
       const chestTarget = state.chestOpen ? -1.28 : 0;
       chestLidPivot.rot[0] += (chestTarget - chestLidPivot.rot[0]) * Math.min(1, dt * 8.5);
+      const bDoorTarget = state.breakerDoorOpen ? 1.82 : 0;
+      breakerDoorPivot.rot[1] += (bDoorTarget - breakerDoorPivot.rot[1]) * Math.min(1, dt * 9);
+      Object.keys(breakerLevers).forEach((bKey) => {
+        const entry = breakerLevers[bKey];
+        const isUp = !!state.breakers[bKey];
+        const tgtY = entry.baseY + (isUp ? 0.012 : -0.014);
+        entry.lever.pos[1] += (tgtY - entry.lever.pos[1]) * Math.min(1, dt * 14);
+        entry.lever.color = isUp ? [0.25, 0.88, 0.42] : [0.92, 0.25, 0.22];
+        entry.led.color = (isUp && state.powerOn) ? [0.2, 0.95, 0.45] : [0.92, 0.22, 0.18];
+        entry.led.emissive = state.powerOn ? 0.75 : 0.1;
+      });
       for (let si = 0; si < state.switches.length; si++) {
         const sw = state.switches[si];
         const isOn = sw.lightIds.some((lid) => state.lights[lid] && state.lights[lid].on);
@@ -2764,11 +3841,37 @@
       wardRightPivot.rot[1] += (wTargetR - wardRightPivot.rot[1]) * Math.min(1, dt * 7.5);
       const nsTargetZ = state.nightstandDrawerOpen ? 0.42 : 0.236;
       nsDrawerNode.pos[2] += (nsTargetZ - nsDrawerNode.pos[2]) * Math.min(1, dt * 10);
-      const dTargetZ = state.drawerOpen ? -3.95 : -4.3;
-      drawerNode.pos[2] += (dTargetZ - drawerNode.pos[2]) * Math.min(1, dt * 10);
+      const dTargetX = state.drawerOpen ? 5.72 : 6.04;
+      drawerNode.pos[0] += (dTargetX - drawerNode.pos[0]) * Math.min(1, dt * 10);
       const obTargetX = officeBatDrawerOpen ? -0.42 : -0.04;
       officeBatDrawerPivot.pos[0] += (obTargetX - officeBatDrawerPivot.pos[0]) * Math.min(1, dt * 10);
-      trapHolePortal.visible = !!state.trapdoorOpen;
+
+      // Office PC Windows 7 boot & desktop status animation
+      if (state.pcOn && state.powerOn && state.breakers.appliances) {
+        pcScreenNode.emissive = 0.85;
+        pcPowerLed.emissive = 0.95;
+        cpuLedNode.emissive = 0.95;
+        if (state.pcBooting) {
+          pcBootTimer += dt;
+          redrawPCScreen('boot', pcBootTimer / 2.4);
+          if (pcBootTimer >= 2.4) {
+            state.pcBooting = false;
+            redrawPCScreen('desktop', 1);
+            lastPcPhase = 'desktop';
+          }
+        } else if (lastPcPhase !== 'desktop') {
+          redrawPCScreen('desktop', 1);
+          lastPcPhase = 'desktop';
+        }
+      } else {
+        pcScreenNode.emissive = 0.0;
+        pcPowerLed.emissive = 0.0;
+        cpuLedNode.emissive = 0.0;
+        if (lastPcPhase !== 'off') {
+          redrawPCScreen('off', 0);
+          lastPcPhase = 'off';
+        }
+      }
 
       // Fluid Spring-Damper Pendulum Physics for the 6 Hanging Clothes inside the Wardrobe!
       const cDt = Math.min(0.035, dt);
@@ -2929,7 +4032,7 @@
         if (sinkWater.pos[1] < 0.866) sinkWater.visible = false;
       }
 
-      // Kitchen Faucet Water Animation
+      // Kitchen Faucet Water Animation & 3D Dishwashing Sponge Animation
       kitchenStream.visible = state.kitchenSinkOn;
       if (state.kitchenSinkOn) {
         kitchenStream.rot[1] += dt * 8.5;
@@ -2938,37 +4041,157 @@
         kitchenStream.scale[2] = kp;
       }
 
+      if (state.sinkPlate === 'washing' && state.plateWashTimer > 0) {
+        state.plateWashTimer = Math.max(0, state.plateWashTimer - dt);
+        sinkSpongeNode.visible = true;
+        sinkSpongeNode.pos[0] = -0.02 + Math.cos(timeAcc * 11) * 0.055;
+        sinkSpongeNode.pos[1] = 0.715 + Math.abs(Math.sin(timeAcc * 11)) * 0.018;
+        sinkSpongeNode.pos[2] = Math.sin(timeAcc * 11) * 0.055;
+        sinkPlate.setVisual(state.plateWashTimer > 1.3 ? 'dirty' : 'clean');
+        if (state.plateWashTimer <= 0) {
+          state.sinkPlate = null;
+          state.rackPlatesLeft = Math.min(3, state.rackPlatesLeft + 1);
+          state.kitchenSinkOn = false;
+          global.SoundEngine.setSinkWater(false);
+          global.SoundEngine.playSwitchClick();
+          syncAllPlates();
+          callbacks.onSubtitle && callbacks.onSubtitle(`✨ Prato lavado e brilhando! Voltou para o escorredor (${state.rackPlatesLeft}/3).`);
+        }
+      }
+
+      // Realistic 3D Microwave 7-Second Turntable & Countdown Timer
+      if (state.microwaveOn && state.powerOn && state.breakers.appliances) {
+        mwBulb.emissive = 0.95;
+        mwLight.enabled = true;
+        mwTurntable.rot[1] += dt * 2.4;
+        const prevSec = Math.ceil(state.microwaveTimer);
+        state.microwaveTimer = Math.max(0, state.microwaveTimer - dt);
+        const curSec = Math.ceil(state.microwaveTimer);
+        if (curSec !== prevSec) redrawMWDisplay(state.microwaveTimer);
+        if (state.microwaveTimer <= 0) {
+          state.microwaveOn = false;
+          state.mwPlate = 'hot';
+          mwBulb.emissive = 0.0;
+          mwLight.enabled = false;
+          syncAllPlates();
+          redrawMWDisplay(0);
+          global.SoundEngine.playSwitchClick();
+          callbacks.onSubtitle && callbacks.onSubtitle('🔔 DING! Comida pronta e quentinha no micro-ondas! Pegue e coloque na mesa.');
+        }
+      } else {
+        mwBulb.emissive = 0.0;
+        mwLight.enabled = false;
+      }
+
       // Subtle CRT TV flicker (only when house power is ON!)
       if (state.tvOn && state.powerOn) {
         state.tvLight.range = 4.6 + Math.sin(timeAcc * 22) * 0.22;
       }
     }
 
-    // Master House Electrical Power Controller (cuts ALL lights, TV & fridge power when generator gasoline hits 0%!)
-    function setPowerEnabled(on) {
-      state.powerOn = !!on;
-      Object.values(state.lights).forEach((entry) => {
-        const lit = state.powerOn && entry.on;
+    // Master House Electrical & Circuit Breaker Power Controller
+    function applyPowerRules() {
+      const pOn = !!state.powerOn;
+      Object.entries(state.lights).forEach(([lid, entry]) => {
+        const brkOk = lid === 'bath'
+          ? (state.breakers.lights && state.breakers.bathroom)
+          : state.breakers.lights;
+        const lit = pOn && entry.on && brkOk;
         if (entry.light) entry.light.enabled = lit;
-        if (entry.bulb) entry.bulb.emissive = lit ? 0.78 : 0.0;
-        if (entry.shade && entry.shade.emissive !== undefined && entry === state.lights.bedLamp) {
-          entry.shade.emissive = lit ? 0.32 : 0.0;
+        if (entry.bulb) entry.bulb.emissive = lit ? 0.92 : 0.0;
+        if (entry.shade && entry.shade.emissive !== undefined) {
+          const isFabricShade = (entry === state.lights.bedLamp || entry === state.lights.living);
+          entry.shade.emissive = lit ? (isFabricShade ? 0.38 : 0.07) : 0.0;
         }
       });
-      state.vanityGlobes.forEach((g) => { g.emissive = state.powerOn ? 0.92 : 0.0; });
-      if (state.tvScreen && state.tvLight) {
-        const tvLive = state.powerOn && state.tvOn;
-        state.tvScreen.tex = tvLive ? 'tvAlert' : 'tvOff';
-        state.tvScreen.emissive = tvLive ? 0.7 : 0.0;
-        state.tvLight.enabled = tvLive;
+      state.vanityGlobes.forEach((g) => {
+        g.emissive = (pOn && state.breakers.lights && state.breakers.bathroom) ? 0.92 : 0.0;
+      });
+
+      const appOk = pOn && state.breakers.appliances;
+      if (!appOk && state.fridgeOpen) {
+        state.fridgeOpen = false;
+        global.SoundEngine.playFridgeDoor(false);
+        global.SoundEngine.setFreezerMotor(false);
       }
-      fridgeLight.enabled = state.powerOn && state.fridgeOpen;
-      fridgeBulb.emissive = (state.powerOn && state.fridgeOpen) ? 0.95 : 0.0;
-      if (!state.powerOn) {
+      if (!appOk && state.pcOn) {
+        state.pcOn = false;
+        state.pcBooting = false;
+      }
+      if (!appOk && state.microwaveOn) {
+        state.microwaveOn = false;
+        mwBulb.emissive = 0.0;
+        mwLight.enabled = false;
+        redrawMWDisplay(0);
+      }
+      if (!pOn || !state.breakers.bathroom) {
+        if (state.showerOn) {
+          state.showerOn = false;
+          if (global.SoundEngine.setShowerWater) global.SoundEngine.setShowerWater(false);
+        }
+      }
+      if (state.tvScreen && state.tvLight) {
+        const tvLive = appOk && state.tvOn;
+        if (!tvLive) {
+          state.tvScreen.visible = true;
+          state.tvScreen.tex = 'tvOff';
+          state.tvScreen.emissive = 0.0;
+          if (state.tvScreenFbo) state.tvScreenFbo.visible = false;
+          state.tvLight.enabled = false;
+        } else if (state.tvScreenFbo && state.tvScreenFbo.visible) {
+          state.tvScreen.visible = false;
+          state.tvLight.enabled = true;
+        } else {
+          state.tvScreen.visible = true;
+          state.tvScreen.tex = 'tvAlert';
+          state.tvScreen.emissive = 0.78;
+          state.tvLight.enabled = true;
+        }
+      }
+      fridgeLight.enabled = appOk && state.fridgeOpen;
+      fridgeBulb.emissive = (appOk && state.fridgeOpen) ? 0.95 : 0.0;
+      if (!appOk) {
         global.SoundEngine.setFreezerMotor(false);
       } else if (state.fridgeOpen) {
         global.SoundEngine.setFreezerMotor(true);
       }
+    }
+
+    function setPowerEnabled(on) {
+      state.powerOn = !!on;
+      applyPowerRules();
+    }
+
+    function toggleBreaker(key) {
+      if (!(key in state.breakers)) return state.breakers[key];
+      state.breakers[key] = !state.breakers[key];
+      applyPowerRules();
+      redrawBreakerFace();
+      global.SoundEngine.playSwitchClick();
+      const bMeta = breakerLevers[key];
+      if (callbacks.onBreakerChange) callbacks.onBreakerChange(key, state.breakers[key]);
+      callbacks.onSubtitle && callbacks.onSubtitle(
+        `⚡ Disjuntor [${bMeta ? bMeta.label : key}]: ${state.breakers[key] ? 'LIGADO' : 'DESLIGADO'}.`
+      );
+      return state.breakers[key];
+    }
+
+    function setShowerOn(val) {
+      const next = !!val;
+      if (next && (!state.inBathtub || !state.powerOn || !state.breakers.bathroom)) return false;
+      state.showerOn = next;
+      if (global.SoundEngine.setShowerWater) global.SoundEngine.setShowerWater(state.showerOn);
+      return true;
+    }
+
+    function exitBathtub() {
+      if (!state.inBathtub) return;
+      state.inBathtub = false;
+      state.showerOn = false;
+      if (global.SoundEngine.setShowerWater) global.SoundEngine.setShowerWater(false);
+      engine.player.x = -3.55;
+      engine.player.y = 0.0;
+      engine.player.z = 2.34;
     }
 
     function setChestFlashlightVisible(v, slot = 1) {
@@ -3011,6 +4234,11 @@
       state,
       update,
       setPowerEnabled,
+      applyPowerRules,
+      toggleBreaker,
+      togglePC,
+      setShowerOn,
+      exitBathtub,
       setCharacterPreset,
       setChestFlashlightVisible,
       syncChestVisuals,

@@ -622,6 +622,9 @@
       this.mirrors = [];
       this.mirrorAvatar = null;
       this.handFlashlight = null;
+      this.handRemote = null;
+      this.handPlate = null;
+      this.handBath = null;
       this.cctvMonitor = null;
       this.worldMeta = { fogNight: 0.068, fogDay: 0.042, ambientBoost: 0 };
 
@@ -629,6 +632,7 @@
       this.player = {
         x: 0,
         y: 0,      // floor Y (0 = main floor, -3.2 = basement)
+        vy: 0,
         z: 3.1,
         yaw: Math.PI, // looking toward Front Door (+Z)
         pitch: -0.04,
@@ -636,7 +640,12 @@
         crouch: false,
         radius: 0.34,
         hasFlashlight: false,
-        flashlight: false
+        flashlight: false,
+        holdingRemote: false,
+        holdingPlate: false,
+        bathAnimActive: false,
+        bathAnimPhase: 0,
+        bathAnimMode: 'arms'
       };
 
       this.isNight = true;
@@ -1326,6 +1335,57 @@
           this.handFlashlight.rot[2] = 0;
         }
       }
+      // Update camera-locked 3D handheld TV Remote in left hand when picked up!
+      if (this.handRemote) {
+        this.handRemote.visible = !!this.player.holdingRemote;
+        if (this.player.holdingRemote) {
+          const yw = this.player.yaw, pt = this.player.pitch;
+          const rx = Math.cos(yw), rz = -Math.sin(yw);
+          const ux = Math.sin(yw) * Math.sin(pt), uy = Math.cos(pt), uz = Math.cos(yw) * Math.sin(pt);
+          const bob = Math.sin((this.bobPhase || 0) + 1.2) * 0.006;
+          this.handRemote.pos[0] = eye[0] + rx * -0.22 + ux * (-0.18 + bob) + fwd[0] * 0.39;
+          this.handRemote.pos[1] = eye[1] + uy * (-0.18 + bob) + fwd[1] * 0.39;
+          this.handRemote.pos[2] = eye[2] + rz * -0.22 + uz * (-0.18 + bob) + fwd[2] * 0.39;
+          this.handRemote.rot[0] = pt + 0.14;
+          this.handRemote.rot[1] = yw - 0.08;
+          this.handRemote.rot[2] = 0.08;
+        }
+      }
+      // Update camera-locked 3D held Dinner Plate!
+      if (this.handPlate) {
+        this.handPlate.visible = !!this.player.holdingPlate;
+        if (this.player.holdingPlate) {
+          const yw = this.player.yaw, pt = this.player.pitch;
+          const rx = Math.cos(yw), rz = -Math.sin(yw);
+          const ux = Math.sin(yw) * Math.sin(pt), uy = Math.cos(pt), uz = Math.cos(yw) * Math.sin(pt);
+          const bob = Math.sin(this.bobPhase || 0) * 0.006;
+          this.handPlate.pos[0] = eye[0] + rx * 0.14 + ux * (-0.22 + bob) + fwd[0] * 0.42;
+          this.handPlate.pos[1] = eye[1] + uy * (-0.22 + bob) + fwd[1] * 0.42;
+          this.handPlate.pos[2] = eye[2] + rz * 0.14 + uz * (-0.22 + bob) + fwd[2] * 0.42;
+          this.handPlate.rot[0] = pt * 0.35;
+          this.handPlate.rot[1] = yw;
+          this.handPlate.rot[2] = 0;
+        }
+      }
+      // Update camera-locked 3D Bathing Scrub Arms Animation!
+      if (this.handBath) {
+        this.handBath.visible = !!this.player.bathAnimActive;
+        if (this.player.bathAnimActive) {
+          const yw = this.player.yaw, pt = this.player.pitch;
+          const ux = Math.sin(yw) * Math.sin(pt), uy = Math.cos(pt), uz = Math.cos(yw) * Math.sin(pt);
+          const ph = this.player.bathAnimPhase || 0;
+          const isHead = this.player.bathAnimMode === 'head';
+          const upOff = isHead ? (0.04 + Math.sin(ph) * 0.04) : (-0.20 + Math.cos(ph * 0.8) * 0.02);
+          const sway = Math.sin(ph) * 0.045;
+          const rx = Math.cos(yw), rz = -Math.sin(yw);
+          this.handBath.pos[0] = eye[0] + rx * sway + ux * upOff + fwd[0] * 0.36;
+          this.handBath.pos[1] = eye[1] + uy * upOff + fwd[1] * 0.36;
+          this.handBath.pos[2] = eye[2] + rz * sway + uz * upOff + fwd[2] * 0.36;
+          this.handBath.rot[0] = pt + (isHead ? 0.55 : 0.10);
+          this.handBath.rot[1] = yw;
+          this.handBath.rot[2] = Math.sin(ph * 1.4) * 0.14;
+        }
+      }
 
       this.root.updateMatrices(null);
 
@@ -1426,7 +1486,13 @@
         this._cctvDirty = false;
         const cam = this.cctvMonitor.activeCam;
         const wasHandVis = this.handFlashlight ? this.handFlashlight.visible : false;
+        const wasRemVis = this.handRemote ? this.handRemote.visible : false;
+        const wasPlateVis = this.handPlate ? this.handPlate.visible : false;
+        const wasBathVis = this.handBath ? this.handBath.visible : false;
         if (this.handFlashlight) this.handFlashlight.visible = false;
+        if (this.handRemote) this.handRemote.visible = false;
+        if (this.handPlate) this.handPlate.visible = false;
+        if (this.handBath) this.handBath.visible = false;
 
         bindTopLights(cam.pos, false);
         gl.uniform1f(this.locs.uFlashOn, 0.0);
@@ -1452,22 +1518,35 @@
 
         gl.uniform1f(this.locs.uFlashOn, flashActuallyLit ? 1.0 : 0.0);
         if (this.handFlashlight) this.handFlashlight.visible = wasHandVis;
+        if (this.handRemote) this.handRemote.visible = wasRemVis;
+        if (this.handPlate) this.handPlate.visible = wasPlateVis;
+        if (this.handBath) this.handBath.visible = wasBathVis;
       } else {
         gl.uniform1f(this.locs.uNightVision, 0.0);
       }
 
       bindTopLights(eye, flashActuallyLit);
 
-      // --- Pass 1: Real-Time Planar Reflection Mirrors (only inside Bathroom + ~30fps!) ---
+      // --- Pass 1: Real-Time Planar Reflection Mirrors (updates whenever on reflecting side & potentially visible!) ---
       if (this.mirrors && this.mirrors.length && gl.bindFramebuffer && (this._frameIdx % 2 === 0)) {
         const wasHandMirrorVis = this.handFlashlight ? this.handFlashlight.visible : false;
+        const wasRemMirrorVis = this.handRemote ? this.handRemote.visible : false;
+        const wasPlateMirrorVis = this.handPlate ? this.handPlate.visible : false;
         if (this.handFlashlight) this.handFlashlight.visible = false;
+        if (this.handRemote) this.handRemote.visible = false;
+        if (this.handPlate) this.handPlate.visible = false;
+        const fwd = this.getForwardDir();
         for (let mi = 0; mi < this.mirrors.length; mi++) {
           const m = this.mirrors[mi];
           if (!m.fbo) continue;
           const distX = eye[0] - m.x;
-          if (distX <= 0.08 || distX > 3.6) continue;
-          if (Math.abs(eye[2] - m.z) > 2.4 || Math.abs(eye[1] - m.y) > 1.8) continue;
+          if (distX <= 0.05 || distX > 13.5) continue;
+          if (Math.abs(eye[2] - m.z) > 9.5 || Math.abs(eye[1] - m.y) > 3.2) continue;
+          // Only skip if camera is pointing almost directly away from mirror and outside close range
+          const toMx = m.x - eye[0], toMy = m.y - eye[1], toMz = m.z - eye[2];
+          const dLen = Math.hypot(toMx, toMy, toMz) || 1;
+          const viewDot = (fwd[0] * toMx + fwd[1] * toMy + fwd[2] * toMz) / dLen;
+          if (distX > 3.8 && viewDot < -0.25) continue;
 
           if (this.mirrorAvatar) {
             this.mirrorAvatar.pos[0] = this.player.x;
@@ -1486,13 +1565,14 @@
 
           const eyeRef = [2 * m.x - eye[0], eye[1], eye[2]];
           const near = Math.max(0.08, distX);
+          const farDist = Math.max(14.0, distX + 12.0);
           const mProj = M4.frustum(
             (m.z - m.hw) - eye[2],
             (m.z + m.hw) - eye[2],
             (m.y - m.hh) - eye[1],
             (m.y + m.hh) - eye[1],
             near,
-            12.0
+            farDist
           );
           const mView = M4.viewFPS(eyeRef, -Math.PI * 0.5, 0);
 
@@ -1501,13 +1581,15 @@
           gl.uniform3fv(this.locs.uCamPos, eyeRef);
           setLightingUniforms(0.0);
 
-          this._drawPass(mProj, mView, eyeRef, 12.0);
+          this._drawPass(mProj, mView, eyeRef, farDist);
 
           gl.bindFramebuffer(gl.FRAMEBUFFER, null);
           m.node.visible = true;
           if (this.mirrorAvatar) this.mirrorAvatar.visible = false;
         }
         if (this.handFlashlight) this.handFlashlight.visible = wasHandMirrorVis;
+        if (this.handRemote) this.handRemote.visible = wasRemMirrorVis;
+        if (this.handPlate) this.handPlate.visible = wasPlateMirrorVis;
       }
 
       // --- Pass 2: Main Camera Render ---

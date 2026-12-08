@@ -25,6 +25,7 @@
       heldCan: { hasCan: false, fuel: 0 },
       cameras: [],
       hospitalMonster: null,
+      hospitalLights: [],
       monsterState: {
         mode: 'feed',
         aiState: 'feed',
@@ -39,7 +40,18 @@
         patrolIdx: 0,
         patrolWait: 0,
         ambushTimer: 0,
-        stuckTimer: 0
+        stuckTimer: 0,
+        psychPhase: 'none',
+        psychTimer: 0,
+        psychCooldown: 0,
+        chaseAge: 0,
+        justUnparalyzedTimer: 0,
+        targetLight: null,
+        smashTimer: 0,
+        smashCooldown: 0,
+        smashedCount: 0,
+        whisperTimer: 2.0,
+        terrifiedTarget: false
       },
       corridorLights: [],
       areas: [
@@ -235,9 +247,9 @@
     buildExteriorWindow({ x: -1.20, y: 1.535, z: 5.22, axis: 'z', dir: 1, w: 0.78, h: 1.38, seeThrough: true });
     buildExteriorWindow({ x:  1.20, y: 1.535, z: 5.22, axis: 'z', dir: 1, w: 0.78, h: 1.38, seeThrough: true });
 
-    // Hallway West Exposed Wall (REAL see-through window!)
-    cladWall('x', -2.01, 3.70, 5.22, EH, [{ from: 3.20, to: 4.40, bottom: 0.85, top: 2.22 }]);
-    buildExteriorWindow({ x: -2.02, y: 1.535, z: 3.80, axis: 'x', dir: -1, w: 1.18, h: 1.38, seeThrough: true });
+    // Hallway West Exposed Wall (REAL see-through window moved past Bathroom South Wall at z=3.81!)
+    cladWall('x', -2.01, 3.82, 5.22, EH, [{ from: 3.94, to: 4.90, bottom: 0.85, top: 2.22 }]);
+    buildExteriorWindow({ x: -2.02, y: 1.535, z: 4.42, axis: 'x', dir: -1, w: 0.96, h: 1.38, seeThrough: true });
 
     // Bathroom South Wall & West Wall (with true open see-through window frame matching interior)
     cladWall('z', 3.81, -5.62, -1.98, EH, []);
@@ -308,29 +320,40 @@
     wBox(-3.6, 5.72, -3.2, 0.82, 1.24, 0.82, 'houseStoneBase', { color: [0.78, 0.74, 0.70] });
     wBox(-3.6, 6.38, -3.2, 0.96, 0.12, 0.96, 'concrete', { color: [0.65, 0.68, 0.66] });
 
-    // 4 EXTERIOR 3D SECURITY CAMERAS (mounted around outside of house -> streamed live onto Living Room TV!)
-    function mountExteriorCamera(id, label, x, y, z, yaw, pitch) {
+    // 4 EXTERIOR 3D SECURITY CAMERAS (firmly bolted onto exterior walls with L-brackets, IR ring, rain hood & power LED!)
+    function mountExteriorCamera(id, label, x, y, z, yaw, pitch, armVec) {
       const mount = engine.addNode({ pos: [x, y, z] });
-      wBox(0, 0.08, 0, 0.10, 0.10, 0.10, 'metal', { color: [0.16, 0.18, 0.20], parent: mount });
-      const head = engine.addNode({ pos: [0, -0.04, 0], rot: [pitch, yaw, 0] }, mount);
-      // Weatherproof white aluminum housing + sun hood + dark glass lens + IR ring + red status LED
-      wBox(0, 0, -0.06, 0.11, 0.10, 0.24, 'whitePorcelain', { color: [0.84, 0.86, 0.88], parent: head });
-      wBox(0, 0.055, -0.09, 0.12, 0.025, 0.22, 'metal', { color: [0.22, 0.24, 0.26], parent: head });
-      engine.addNode({ pos: [0, 0, -0.185], rot: [Math.PI * 0.5, 0, 0], mesh: engine.cylinder(0.036, 0.040, 0.025, 14), tex: 'metal', color: [0.04, 0.05, 0.06] }, head);
-      const led = wBox(0.035, 0.032, -0.185, 0.016, 0.016, 0.012, 'lampGlow', { color: [1.0, 0.18, 0.16], emissive: 0.95, parent: head });
+      const ax = armVec[0], ay = armVec[1], az = armVec[2];
+      // Bolted aluminum wall baseplate flush against house siding + corner rivets
+      const isXWall = Math.abs(ax) > Math.abs(az);
+      wBox(0, 0, 0, isXWall ? 0.03 : 0.14, 0.14, isXWall ? 0.14 : 0.03, 'metal', { color: [0.22, 0.25, 0.27], parent: mount });
+      // Rigid tubular steel mounting arm extending from wall bracket to camera swivel knuckle
+      const aLen = Math.hypot(ax, ay, az) || 0.14;
+      wBox(ax * 0.5, ay * 0.5, az * 0.5, Math.max(0.036, Math.abs(ax)), Math.max(0.036, Math.abs(ay)), Math.max(0.036, Math.abs(az)), 'chromePolished', { color: [0.46, 0.50, 0.52], parent: mount });
+      engine.addNode({ pos: [ax, ay, az], mesh: engine.cylinder(0.026, 0.026, 0.05, 10), tex: 'metal', color: [0.16, 0.18, 0.20] }, mount);
+
+      const head = engine.addNode({ pos: [ax, ay - 0.035, az], rot: [pitch, yaw, 0] }, mount);
+      // Streamlined weatherproof security bullet housing + overhanging sun-rain visor hood + dark optical glass lens + IR emitter ring
+      wBox(0, 0, -0.09, 0.105, 0.095, 0.24, 'whitePorcelain', { color: [0.86, 0.88, 0.90], parent: head });
+      wBox(0, 0.054, -0.11, 0.118, 0.020, 0.25, 'metal', { color: [0.18, 0.20, 0.22], parent: head }); // Storm hood
+      wBox(0, 0, 0.032, 0.088, 0.080, 0.020, 'metal', { color: [0.14, 0.16, 0.18], parent: head }); // Rear cable gland
+      engine.addNode({ pos: [0, 0, -0.212], rot: [Math.PI * 0.5, 0, 0], mesh: engine.cylinder(0.042, 0.046, 0.022, 16), tex: 'metal', color: [0.06, 0.07, 0.08] }, head);
+      engine.addNode({ pos: [0, 0, -0.224], rot: [Math.PI * 0.5, 0, 0], mesh: engine.cylinder(0.024, 0.024, 0.008, 14), tex: 'chromePolished', color: [0.12, 0.18, 0.22] }, head); // Optical glass
+      const led = wBox(0.030, 0.030, -0.222, 0.014, 0.014, 0.010, 'lampGlow', { color: [1.0, 0.16, 0.14], emissive: 0.95, dynamic: true, parent: head });
+
       state.cameras.push({
         id,
         label,
-        pos: [x, y - 0.10, z],
+        pos: [x + ax, y + ay - 0.06, z + az],
         yaw,
         pitch,
         led
       });
     }
-    mountExteriorCamera(1, 'CAM 01 - Visão Noturna: Varanda / Frente', -2.42, 2.48, 7.20, Math.PI - 0.42, -0.26);
-    mountExteriorCamera(2, 'CAM 02 - Visão Noturna: Fundos / Gerador', 2.28, 2.58, -10.22, 0.48, -0.26);
-    mountExteriorCamera(3, 'CAM 03 - Visão Noturna: Estrada / Hospital', 2.46, 2.62, 6.80, Math.PI + 0.14, -0.14);
-    mountExteriorCamera(4, 'CAM 04 - Visão Noturna: Lateral Oeste / Mata', -7.42, 2.68, -1.60, Math.PI * 0.50, -0.22);
+    mountExteriorCamera(1, 'CAM 01 - Visão Noturna: Varanda / Frente', -2.02, 2.74, 5.10, Math.PI - 0.36, -0.26, [-0.14, 0, 0.10]);
+    mountExteriorCamera(2, 'CAM 02 - Visão Noturna: Fundos / Gerador',  2.05, 2.72, -10.02, 0.38, -0.26, [0, 0, -0.14]);
+    mountExteriorCamera(3, 'CAM 03 - Visão Noturna: Estrada / Hospital', 2.25, 2.68, 6.22, Math.PI + 0.12, -0.14, [0, 0, 0.14]);
+    mountExteriorCamera(4, 'CAM 04 - Visão Noturna: Lateral Oeste / Mata', -7.22, 2.68, -1.40, Math.PI * 0.50, -0.22, [-0.14, 0, 0]);
 
     // Covered Wooden Front Porch (open on front + West side toward the Generator Bay!)
     const pZ1 = 5.20, pZ2 = 7.36, pZC = (pZ1 + pZ2) * 0.5;
@@ -759,7 +782,9 @@
 
     function redrawFuelPanel(force = false) {
       const wRem = Math.round(state.energy);
-      const sig = `${wRem}|${state.currentWatts.toFixed(1)}|${state.activeLoads.map(l => l.name).join(',')}`;
+      const brk = state.lastBreakers || { appliances: true, lights: true, cameras: true, bathroom: true };
+      const brkSig = `${brk.appliances?1:0}${brk.lights?1:0}${brk.cameras?1:0}${brk.bathroom?1:0}`;
+      const sig = `${wRem}|${state.currentWatts.toFixed(2)}|${brkSig}|${state.activeLoads.map(l => l.name + l.watts).join(',')}`;
       if (!force && sig === lastPanelSig) return;
       lastPanelSig = sig;
       if (!pCtx || !pCanvas) return;
@@ -779,65 +804,82 @@
 
       // Header & Charge Summary
       pCtx.fillStyle = '#d6f5e6';
-      pCtx.font = 'bold 26px monospace';
-      pCtx.fillText('PAINEL DE ENERGIA (5000W)', 56, 46);
+      pCtx.font = 'bold 24px monospace';
+      pCtx.fillText('PAINEL DE ENERGIA (5000W)', 72, 42);
       pCtx.fillStyle = accent;
-      pCtx.font = 'bold 20px monospace';
+      pCtx.font = 'bold 19px monospace';
       const stTxt = isOff
         ? 'SEM CARGA - MOTOR APAGADO!'
-        : (isIdle ? 'MODO ESPERA (CONSUMO: 0.0W)' : `CONSUMINDO: ${state.currentWatts.toFixed(1)} W/s`);
-      pCtx.fillText(stTxt, 56, 78);
+        : (isIdle ? 'MODO ESPERA (CONSUMO: 0.00W)' : `CONSUMINDO: ${state.currentWatts.toFixed(2)} W/s`);
+      pCtx.fillText(stTxt, 68, 70);
 
       // Remaining Wattage Bar & Digital Counter
       pCtx.fillStyle = '#15251f';
-      pCtx.fillRect(32, 98, w - 64, 34);
+      pCtx.fillRect(28, 84, w - 56, 30);
       pCtx.fillStyle = accent;
-      pCtx.fillRect(34, 100, Math.max(0, (w - 68) * (pct / 100)), 30);
+      pCtx.fillRect(30, 86, Math.max(0, (w - 60) * (pct / 100)), 26);
       pCtx.fillStyle = '#ffffff';
-      pCtx.font = 'bold 22px monospace';
-      pCtx.fillText(`${wRem} W / ${state.maxEnergy} W (${Math.round(pct)}%)`, 108, 122);
+      pCtx.font = 'bold 19px monospace';
+      pCtx.fillText(`${wRem} W / ${state.maxEnergy} W (${Math.round(pct)}%)`, 122, 106);
+
+      // Breaker Bar
+      const brkList = [
+        ['ELETRO', brk.appliances],
+        ['LUZES', brk.lights],
+        ['CAM', brk.cameras],
+        ['BANH', brk.bathroom]
+      ];
+      brkList.forEach(([lbl, on], idx) => {
+        const bx = 28 + idx * 116;
+        pCtx.fillStyle = (!isOff && on) ? '#143d2b' : '#3a1414';
+        pCtx.fillRect(bx, 122, 108, 24);
+        pCtx.strokeStyle = (!isOff && on) ? '#45f59c' : '#ff554d';
+        pCtx.lineWidth = 1.5;
+        pCtx.strokeRect(bx, 122, 108, 24);
+        pCtx.fillStyle = (!isOff && on) ? '#8ff5bf' : '#ff9892';
+        pCtx.font = 'bold 13px monospace';
+        pCtx.fillText(`${lbl}:${(!isOff && on) ? 'ON' : 'OFF'}`, bx + 10, 139);
+      });
 
       // Divider
       pCtx.fillStyle = '#254237';
-      pCtx.fillRect(32, 148, w - 64, 3);
+      pCtx.fillRect(28, 154, w - 56, 2);
       pCtx.fillStyle = '#9fd9be';
-      pCtx.font = 'bold 18px monospace';
-      pCtx.fillText('ITENS CONSUMINDO AGORA:', 34, 174);
+      pCtx.font = 'bold 16px monospace';
+      pCtx.fillText('ITENS CONSUMINDO AGORA:', 30, 174);
 
       if (isOff || state.activeLoads.length === 0) {
         pCtx.fillStyle = isOff ? '#ff7d75' : '#7ac2df';
-        pCtx.font = 'bold 19px monospace';
+        pCtx.font = 'bold 18px monospace';
         pCtx.fillText(
-          isOff ? '  • Energia cortada (abasteça nos fundos)' : '  • Nenhum aparelho ligado (0.0 W)',
-          34, 214
+          isOff ? '  • Energia cortada (abasteça nos fundos)' : '  • Nenhum aparelho ligado (0.00 W)',
+          32, 214
         );
       } else {
-        let ly = 206;
-        const maxShow = Math.min(state.activeLoads.length, 9);
+        const twoCols = state.activeLoads.length > 9;
+        const maxShow = Math.min(state.activeLoads.length, twoCols ? 18 : 10);
         for (let i = 0; i < maxShow; i++) {
           const item = state.activeLoads[i];
+          const col = twoCols ? (i >= 9 ? 1 : 0) : 0;
+          const row = twoCols ? (i % 9) : i;
+          const xPos = col === 0 ? 28 : 262;
+          const yPos = 198 + row * 26;
           pCtx.fillStyle = '#e2f7ec';
-          pCtx.font = '18px monospace';
-          pCtx.fillText(`• ${item.name}`, 36, ly);
+          pCtx.font = twoCols ? '14px monospace' : '17px monospace';
+          pCtx.fillText(`• ${item.name}`, xPos, yPos);
           pCtx.fillStyle = accent;
-          pCtx.font = 'bold 18px monospace';
-          pCtx.fillText(`${item.watts.toFixed(1)} W`, 406, ly);
-          ly += 27;
-        }
-        if (state.activeLoads.length > maxShow) {
-          pCtx.fillStyle = '#9fd9be';
-          pCtx.font = '16px monospace';
-          pCtx.fillText(`  + ${state.activeLoads.length - maxShow} outro(s)...`, 36, ly);
+          pCtx.font = twoCols ? 'bold 14px monospace' : 'bold 17px monospace';
+          pCtx.fillText(`${item.watts.toFixed(2)}W`, col === 0 ? (twoCols ? 204 : 408) : 434, yPos);
         }
       }
 
       // Footer breakdown formula hint
       pCtx.fillStyle = '#254237';
-      pCtx.fillRect(32, 444, w - 64, 2);
+      pCtx.fillRect(28, 444, w - 56, 2);
       pCtx.fillStyle = '#7bb89e';
-      pCtx.font = '15px monospace';
-      pCtx.fillText('Luz cômodo: 0.1W | TV: 0.5W | Geladeira: 0.4W', 44, 472);
-      pCtx.fillText('Abastecer no motor nos fundos recarrega até 5000W', 34, 494);
+      pCtx.font = '13px monospace';
+      pCtx.fillText('Luz/Abajur:0.05W | Cam:0.10W | Gelad:0.40W | TV:0.50W', 30, 468);
+      pCtx.fillText('Chuveiro:0.80W | PC Win7:1.50W | Disjuntores no Corredor', 30, 490);
 
       panelGl.bindTexture(panelGl.TEXTURE_2D, panelTex);
       panelGl.texImage2D(panelGl.TEXTURE_2D, 0, panelGl.RGBA, panelGl.RGBA, panelGl.UNSIGNED_BYTE, pCanvas);
@@ -1655,53 +1697,117 @@
     // Ground Floor Slab (Floor 1, y = -0.04)
     wBox(0, -0.04, 45.0, 22.0, 0.08, 23.0, 'hospitalTile', { uvScale: [11, 11] });
 
-    // Upper Floor Slabs (Floors 2, 3, 4 at y = 3.6, 7.2, 10.8) with colliders (blocks vertical flashlight rays!)
+    // Upper Floor Slabs (Floors 2, 3, 4 at y = 3.6, 7.2, 10.8): visual tiles sit flush at fl*FH while subfloor colliders sit below step-up height (blocks vertical flashlight rays with ZERO stair-exit snag!)
     for (let fl = 1; fl <= 3; fl++) {
       const fy = fl * FH - 0.05;
+      const colMinY = fl * FH - 0.22, colMaxY = fl * FH - 0.14;
       // Front/Main wing slab (z = 33.6..48.2)
-      wBox(0, fy, 40.9, 21.8, 0.12, 14.6, 'hospitalTile', { color: [0.76, 0.80, 0.80], uvScale: [11, 7], collide: true });
-      wBox(0, fy - 0.065, 40.9, 21.8, 0.02, 14.6, 'ceiling', { color: [0.58, 0.62, 0.64], uvScale: [10, 7] });
+      wBox(0, fy, 40.9, 21.8, 0.08, 14.6, 'hospitalTile', { color: [0.68, 0.72, 0.70], uvScale: [11, 7] });
+      wBox(0, fy - 0.045, 40.9, 21.8, 0.02, 14.6, 'ceiling', { color: [0.46, 0.50, 0.48], uvScale: [10, 7] });
+      engine.addCollider(-10.9, 10.9, 33.6, 48.2, { minY: colMinY, maxY: colMaxY });
       // Center-Rear wing slab between Elevator & Main Stairs (x = -7.2..8.0, z = 48.2..56.3)
-      wBox(0.4, fy, 52.25, 15.2, 0.12, 8.1, 'hospitalTile', { color: [0.76, 0.80, 0.80], uvScale: [8, 4], collide: true });
-      wBox(0.4, fy - 0.065, 52.25, 15.2, 0.02, 8.1, 'ceiling', { color: [0.58, 0.62, 0.64], uvScale: [8, 4] });
+      wBox(0.4, fy, 52.25, 15.2, 0.08, 8.1, 'hospitalTile', { color: [0.68, 0.72, 0.70], uvScale: [8, 4] });
+      wBox(0.4, fy - 0.045, 52.25, 15.2, 0.02, 8.1, 'ceiling', { color: [0.46, 0.50, 0.48], uvScale: [8, 4] });
+      engine.addCollider(-7.2, 8.0, 48.2, 56.3, { minY: colMinY, maxY: colMaxY });
+      // Top Landing Slab for Main Interior Stairwell (x = 8.0..10.9, z = 54.8..56.3) so player steps onto solid floor at top of stairs!
+      wBox(9.45, fy, 55.55, 2.9, 0.08, 1.5, 'hospitalTile', { color: [0.68, 0.72, 0.70], uvScale: [2, 1] });
+      wBox(9.45, fy - 0.045, 55.55, 2.9, 0.02, 1.5, 'ceiling', { color: [0.46, 0.50, 0.48], uvScale: [2, 1] });
       // Narrow strip ahead of & behind Elevator shaft (x = -10.9..-7.2)
-      wBox(-9.05, fy, 48.4, 3.7, 0.12, 0.4, 'hospitalTile', { color: [0.76, 0.80, 0.80], uvScale: [2, 1], collide: true });
-      wBox(-9.05, fy, 53.95, 3.7, 0.12, 4.7, 'hospitalTile', { color: [0.76, 0.80, 0.80], uvScale: [2, 3], collide: true });
+      wBox(-9.05, fy, 48.4, 3.7, 0.08, 0.4, 'hospitalTile', { color: [0.68, 0.72, 0.70], uvScale: [2, 1] });
+      wBox(-9.05, fy, 53.95, 3.7, 0.08, 4.7, 'hospitalTile', { color: [0.68, 0.72, 0.70], uvScale: [2, 3] });
+      engine.addCollider(-10.9, -7.2, 51.6, 56.3, { minY: colMinY, maxY: colMaxY });
     }
     // 4th Floor Ceiling & Rooftop Slab (y = 14.48)
-    wBox(0, FH * 4 + 0.08, 45.0, 22.4, 0.28, 23.4, 'concrete', { color: [0.32, 0.36, 0.34] });
-    wBox(0, FH * 4 + 0.02, 45.0, 22.0, 0.08, 23.0, 'ceiling', { color: [0.56, 0.60, 0.62], uvScale: [10, 10], doubleSided: true });
+    wBox(0, FH * 4 + 0.08, 45.0, 22.4, 0.28, 23.4, 'abandonedConcrete', { color: [0.34, 0.37, 0.35] });
+    wBox(0, FH * 4 + 0.02, 45.0, 22.0, 0.08, 23.0, 'ceiling', { color: [0.44, 0.48, 0.46], uvScale: [10, 10], doubleSided: true });
 
-    // Iconic Front Signboard + Upper Story Windows across 2nd, 3rd & 4th Floors + Rooftop Beacon
-    wBox(0, 11.4, 33.42, 6.8, 2.7, 0.16, 'hgpSign', { stretchUV: true, emissive: 0.45 });
-    [5.4, 9.0, 12.6].forEach((wy) => {
-      [-7.2, -4.5, 4.5, 7.2].forEach((wx) => {
-        wBox(wx, wy, 33.42, 1.55, 1.25, 0.08, 'windowGlowGreen', { color: [0.64, 0.72, 0.76], stretchUV: true, emissive: 0.24 });
+    // Iconic Weathered Front Signboard + Abandoned Boarded/Shattered Upper Windows + Facade Buttresses
+    wBox(0, 11.4, 33.42, 6.8, 2.7, 0.16, 'hgpSign', { stretchUV: true, emissive: 0.18 });
+    [-9.8, -5.85, -3.15, 3.15, 5.85, 9.8].forEach((pxCol) => {
+      wBox(pxCol, hTotalH * 0.5, 33.36, 0.48, hTotalH + 0.1, 0.36, 'abandonedConcrete', { color: [0.48, 0.50, 0.47], uvScale: [1, 8] });
+    });
+    // Horizontal concrete floor belt cornices across front & sides + dark mold damp skirt at base
+    [3.52, 7.12, 10.72, 14.32].forEach((cy) => {
+      wBox(0, cy, 33.35, 22.2, 0.24, 0.32, 'abandonedConcrete', { color: [0.42, 0.44, 0.42], uvScale: [8, 1] });
+      wBox(10.95, cy, 45.0, 0.30, 0.24, 23.1, 'abandonedConcrete', { color: [0.42, 0.44, 0.42], uvScale: [1, 8] });
+    });
+    wBox(0, 0.42, 33.34, 21.8, 0.84, 0.12, 'abandonedConcrete', { color: [0.24, 0.27, 0.23], uvScale: [8, 1] });
+    [5.4, 9.0, 12.6].forEach((wy, fIdx) => {
+      [-7.2, -4.5, 4.5, 7.2].forEach((wx, wIdx) => {
+        wBox(wx, wy, 33.40, 1.68, 1.38, 0.14, 'metal', { color: [0.16, 0.18, 0.19] });
+        wBox(wx, wy, 33.39, 1.50, 1.20, 0.08, 'windowGlowGreen', { color: (fIdx + wIdx) % 2 === 0 ? [0.14, 0.17, 0.18] : [0.24, 0.30, 0.29], stretchUV: true, emissive: 0.04 });
+        // Crooked wooden planks & rusted bars over abandoned broken windows
+        if ((fIdx + wIdx) % 2 === 0) {
+          wBox(wx, wy + 0.18, 33.32, 1.74, 0.14, 0.05, 'wood', { color: [0.32, 0.24, 0.18], rot: [0, 0, -0.09] });
+          wBox(wx, wy - 0.22, 33.31, 1.72, 0.13, 0.05, 'wood', { color: [0.28, 0.21, 0.16], rot: [0, 0, 0.14] });
+        }
       });
     });
-    engine.addNode({ pos: [3.2, 16.4, 35.7], mesh: engine.cylinder(0.04, 0.10, 3.6, 10), tex: 'metal', color: [0.42, 0.45, 0.44] });
+    engine.addNode({ pos: [3.2, 16.4, 35.7], mesh: engine.cylinder(0.04, 0.10, 3.6, 10), tex: 'metal', color: [0.34, 0.32, 0.30] });
     const hgpBeacon = wBox(3.2, 18.25, 35.7, 0.20, 0.20, 0.20, 'lampGlow', { color: [1.0, 0.20, 0.18], emissive: 0.95 });
 
     // 4-Story Full Exterior Perimeter Walls (z=33.5 portal at Floor 1, plus West Fire-Escape doorways at z=43.5..45.1 on Floors 2, 3, 4!)
-    wBox(-6.15, hTotalH * 0.5, 33.5, 9.7, hTotalH, 0.26, 'houseExteriorWall', { color: [0.80, 0.84, 0.82], uvScale: [4, 8], collide: true });
-    wBox( 6.15, hTotalH * 0.5, 33.5, 9.7, hTotalH, 0.26, 'houseExteriorWall', { color: [0.80, 0.84, 0.82], uvScale: [4, 8], collide: true });
-    wBox( 0.0,  2.60 + (hTotalH - 2.60) * 0.5, 33.5, 2.8, hTotalH - 2.60, 0.26, 'houseExteriorWall', { color: [0.80, 0.84, 0.82], uvScale: [2, 6], collide: true });
-    wBox(10.9, hTotalH * 0.5, 45.0, 0.26, hTotalH, 23.0, 'houseExteriorWall', { color: [0.80, 0.84, 0.82], uvScale: [8, 8], collide: true });
-    wBox( 0.0, hTotalH * 0.5, 56.4, 22.0, hTotalH, 0.26, 'houseExteriorWall', { color: [0.80, 0.84, 0.82], uvScale: [8, 8], collide: true });
+    wBox(-6.15, hTotalH * 0.5, 33.5, 9.7, hTotalH, 0.26, 'abandonedConcrete', { color: [0.68, 0.72, 0.69], uvScale: [4, 8], collide: true });
+    wBox( 6.15, hTotalH * 0.5, 33.5, 9.7, hTotalH, 0.26, 'abandonedConcrete', { color: [0.68, 0.72, 0.69], uvScale: [4, 8], collide: true });
+    wBox( 0.0,  2.60 + (hTotalH - 2.60) * 0.5, 33.5, 2.8, hTotalH - 2.60, 0.26, 'abandonedConcrete', { color: [0.68, 0.72, 0.69], uvScale: [2, 6], collide: true });
+    wBox(10.9, hTotalH * 0.5, 45.0, 0.26, hTotalH, 23.0, 'abandonedConcrete', { color: [0.68, 0.72, 0.69], uvScale: [8, 8], collide: true });
+    wBox( 0.0, hTotalH * 0.5, 56.4, 22.0, hTotalH, 0.26, 'abandonedConcrete', { color: [0.68, 0.72, 0.69], uvScale: [8, 8], collide: true });
     // West wall split cleanly around West Emergency Fire-Escape Stairway doorways (z in [43.4, 45.2])!
-    wBox(-10.9, hTotalH * 0.5, 38.45, 0.26, hTotalH, 9.9,  'houseExteriorWall', { color: [0.80, 0.84, 0.82], uvScale: [4, 8], collide: true });
-    wBox(-10.9, hTotalH * 0.5, 50.85, 0.26, hTotalH, 11.3, 'houseExteriorWall', { color: [0.80, 0.84, 0.82], uvScale: [4, 8], collide: true });
+    wBox(-10.9, hTotalH * 0.5, 38.45, 0.26, hTotalH, 9.9,  'abandonedConcrete', { color: [0.68, 0.72, 0.69], uvScale: [4, 8], collide: true });
+    wBox(-10.9, hTotalH * 0.5, 50.85, 0.26, hTotalH, 11.3, 'abandonedConcrete', { color: [0.68, 0.72, 0.69], uvScale: [4, 8], collide: true });
+    const emergencyDoors = [];
     for (let fl = 0; fl < 4; fl++) {
+      const fy = fl * FH;
       // Lintel header above West Fire-Escape doorway on every floor
-      wBox(-10.9, fl * FH + 3.05, 44.3, 0.26, 1.10, 1.85, 'houseExteriorWall', { color: [0.80, 0.84, 0.82], collide: true });
-    }
+      wBox(-10.9, fy + 3.05, 44.3, 0.26, 1.10, 1.85, 'abandonedConcrete', { color: [0.68, 0.72, 0.69], collide: true });
+      // Steel doorframe jambs around West Emergency Exit doorway (z in [43.4..45.2])
+      wBox(-10.9, fy + 1.25, 43.44, 0.30, 2.50, 0.08, 'metal', { color: [0.18, 0.20, 0.21] });
+      wBox(-10.9, fy + 1.25, 45.16, 0.30, 2.50, 0.08, 'metal', { color: [0.18, 0.20, 0.21] });
+      wBox(-10.9, fy + 2.48, 44.30, 0.30, 0.08, 1.80, 'metal', { color: [0.18, 0.20, 0.21] });
+      // Glowing 'SAÍDA DE EMERGÊNCIA' signs on BOTH interior and exterior sides of the doorway!
+      wBox(-10.74, fy + 2.74, 44.3, 0.06, 0.34, 0.96, 'emergencyExitSign', { stretchUV: true, emissive: 0.72 });
+      wBox(-11.06, fy + 2.74, 44.3, 0.06, 0.34, 0.96, 'emergencyExitSign', { stretchUV: true, emissive: 0.72 });
 
-    // Entrance Canopy Marquise + Brushed Stainless Sliding Glass Lobby Doors (Floor 1)
-    wBox(0, 2.96, 32.55, 5.4, 0.26, 1.9, 'concrete', { color: [0.46, 0.50, 0.48] });
-    wBox(-2.35, 1.48, 31.82, 0.16, 2.96, 0.16, 'chromePolished', { color: [0.68, 0.72, 0.74], collide: true });
-    wBox( 2.35, 1.48, 31.82, 0.16, 2.96, 0.16, 'chromePolished', { color: [0.68, 0.72, 0.74], collide: true });
-    wBox(0, 2.66, 33.36, 2.82, 0.14, 0.22, 'metal', { color: [0.22, 0.25, 0.28] });
-    wBox(0, 2.68, 33.24, 0.45, 0.08, 0.08, 'lampGlow', { color: [0.95, 0.28, 0.22], emissive: 0.75 });
+      // Hinged Interactive Emergency Exit Steel Door ('SAÍDA DE EMERGÊNCIA' stenciled on leaf + panic push-bar!)
+      const ed = { floor: fl, open: false, prog: 0.0, pivot: null };
+      const edInter = {
+        getLabel: () => ed.open
+          ? `🚪 Fechar Porta — SAÍDA DE EMERGÊNCIA (${fl + 1}º Andar)`
+          : `🚪 Abrir Porta — SAÍDA DE EMERGÊNCIA (${fl + 1}º Andar)`,
+        onInteract: () => {
+          ed.open = !ed.open;
+          if (global.SoundEngine.playDoorCreak) global.SoundEngine.playDoorCreak(ed.open, 'metal');
+          triggerSoundEvent(-10.9, fy + 1.0, 44.3, 18);
+          callbacks.onSubtitle && callbacks.onSubtitle(
+            ed.open
+              ? `🚪 Porta de Saída de Emergência (${fl + 1}º andar) aberta.`
+              : `🚪 Porta de Saída de Emergência (${fl + 1}º andar) fechada.`
+          );
+        }
+      };
+      const pivot = engine.addNode({ pos: [-10.9, fy, 43.48], dynamic: true });
+      // Door leaf (width along +Z = 1.64m, height = 2.44m, thickness along X = 0.08m)
+      wBox(0, 1.22, 0.82, 0.08, 2.44, 1.64, 'emergencyExitDoor', { stretchUV: true, parent: pivot, interactable: edInter });
+      // Brushed-chrome panic push-bar on interior side (+X) & pull handle on exterior side (-X)
+      wBox( 0.07, 1.05, 0.82, 0.06, 0.07, 1.26, 'chromePolished', { parent: pivot, interactable: edInter });
+      wBox(-0.07, 1.05, 1.38, 0.06, 0.24, 0.05, 'chromePolished', { parent: pivot, interactable: edInter });
+      ed.pivot = pivot;
+      emergencyDoors.push(ed);
+      engine.addCollider(-11.02, -10.78, 43.46, 45.14, { minY: fy, maxY: fy + 2.48, active: () => ed.prog < 0.55 });
+    }
+    state.emergencyDoors = emergencyDoors;
+
+    // Weathered Entrance Canopy Marquise + Cracked Columns + Interditado Plaque + Overturned Quarantine Gurney
+    wBox(0, 2.96, 32.55, 5.6, 0.28, 2.0, 'abandonedConcrete', { color: [0.38, 0.41, 0.39] });
+    wBox(0, 3.12, 31.60, 5.65, 0.14, 0.14, 'metal', { color: [0.24, 0.18, 0.15] });
+    wBox(-2.35, 1.48, 31.82, 0.22, 2.96, 0.22, 'abandonedConcrete', { color: [0.46, 0.48, 0.46], collide: true });
+    wBox( 2.35, 1.48, 31.82, 0.22, 2.96, 0.22, 'abandonedConcrete', { color: [0.46, 0.48, 0.46], collide: true });
+    wBox(-2.4, 1.95, 33.34, 0.78, 0.58, 0.04, 'warningSign', { stretchUV: true, rot: [0, 0, -0.11] });
+    // Overturned ambulance gurney abandoned outside lobby entrance (x=3.2, z=30.8)
+    wBox(3.15, 0.38, 30.8, 0.84, 0.12, 1.92, 'chromePolished', { color: [0.48, 0.50, 0.50], rot: [0.06, -0.45, 0.88] });
+    wBox(3.12, 0.44, 30.8, 0.78, 0.09, 1.84, 'clothesFabric', { color: [0.38, 0.34, 0.32], rot: [0.06, -0.45, 0.88] });
+    wBox(0, 2.66, 33.36, 2.82, 0.14, 0.22, 'metal', { color: [0.20, 0.22, 0.24] });
+    wBox(0, 2.68, 33.24, 0.45, 0.08, 0.08, 'lampGlow', { color: [0.95, 0.22, 0.18], emissive: 0.75 });
 
     let hgpDoorsOpen = false;
     let hgpDoorSlide = 0.0;
@@ -1743,7 +1849,7 @@
       if (global.SoundEngine.playGeneratorRefuel) global.SoundEngine.playGeneratorRefuel(wasOff);
       callbacks.onInventoryChanged && callbacks.onInventoryChanged();
       callbacks.onSubtitle && callbacks.onSubtitle(
-        '🚜💥 O GERADOR GIGANTE DO HOSPITAL RUGIU COMO UM TRATOR! O elevador agora tem força elétrica!'
+        '🚜💥 O GERADOR GIGANTE DO HGP RUGIU! O elevador tem força e parte das luzes voltou — outras falham em conjunto!'
       );
     }
     const hospGenInteract = {
@@ -1862,10 +1968,21 @@
     spawnHospitalFood( 4.6, FH + 0.84, 38.4, '🥪 Pegar Ração Enlatada (2º Andar HGP)');
     spawnHospitalFood(-4.2, FH * 2 + 0.84, 41.2, '🥪 Pegar Alimento de Emergência (3º Andar HGP)');
 
-    // --- 1. HOSPITAL FLOOR 1 DETAILS: Recepção, Consultórios, Leitos ---
-    wBox(0, 0.55, 39.2, 3.0, 1.10, 0.72, 'whitePorcelain', { color: [0.64, 0.68, 0.70], collide: true });
-    wBox(0, 1.12, 39.2, 3.12, 0.06, 0.82, 'woodFurniture', { color: [0.36, 0.28, 0.22] });
-    wBox(-0.7, 1.38, 39.2, 0.44, 0.36, 0.06, 'metal', { color: [0.14, 0.16, 0.18] });
+    // --- 1. ABANDONED HOSPITAL FLOOR 1: Recepção em Ruínas, Consultórios & Enfermaria ---
+    wBox(0, 0.55, 39.2, 3.0, 1.10, 0.72, 'abandonedHospWall', { color: [0.74, 0.78, 0.76], uvScale: [2, 1], collide: true });
+    wBox(0, 1.12, 39.2, 3.12, 0.06, 0.82, 'woodFurniture', { color: [0.28, 0.22, 0.18] });
+    // Shattered reception partition frame + crooked CRT monitors + scattered patient charts
+    wBox(-1.35, 1.56, 38.86, 0.06, 0.82, 0.06, 'chromePolished');
+    wBox( 1.35, 1.56, 38.86, 0.06, 0.82, 0.06, 'chromePolished');
+    wBox(0,     1.96, 38.86, 2.76, 0.06, 0.06, 'chromePolished');
+    wBox(-0.75, 1.38, 39.22, 0.46, 0.38, 0.36, 'metal', { color: [0.16, 0.18, 0.19], rot: [0, 0.22, 0] });
+    wBox(-0.75, 1.38, 39.03, 0.38, 0.28, 0.02, 'lampGlow', { color: [0.16, 0.32, 0.28], emissive: 0.08, rot: [0, 0.22, 0] });
+    wBox( 0.52, 1.17, 39.18, 0.28, 0.02, 0.36, 'paper', { rot: [0, -0.35, 0] });
+    wBox( 0.85, 1.18, 39.28, 0.24, 0.02, 0.32, 'paper', { rot: [0, 0.42, 0] });
+    // Fallen clipboards/files across Floor 1 Lobby floor
+    wBox(-0.85, 0.02, 36.2, 0.28, 0.015, 0.36, 'paper', { rot: [0, 0.48, 0] });
+    wBox( 0.62, 0.02, 37.9, 0.24, 0.015, 0.32, 'paper', { rot: [0, -0.72, 0] });
+    wBox(-0.42, 0.02, 41.2, 0.30, 0.015, 0.24, 'paper', { rot: [0, 1.10, 0] });
 
     // Detailed Sculpted 3D Hospital Chair & Multi-Seat Waiting Bench (curved cushion, chrome sled legs & armrests!)
     const chairSeatMesh = engine.lathe([[0.24, 0.0], [0.25, 0.03], [0.22, 0.058], [0.001, 0.062]], 22, { superExp: 0.36 });
@@ -1921,26 +2038,42 @@
     build3DHospitalChair(-2.15, FH * 3 + 0.24, 45.2, [1.45, 0.82, -0.35], [0.22, 0.26, 0.30]); // Floor 4 knocked chair outside OR
     build3DHospitalChair( 2.85, FH * 3 + 0.24, 49.6, [-1.47, -0.55, 0.25], [0.22, 0.26, 0.30]); // Floor 4 OR chair
 
-    wBox(-4.4, 1.80, 35.0, 0.18, 3.55, 2.8, 'whitePorcelain', { color: [0.62, 0.66, 0.66], collide: true });
-    wBox(-4.4, 1.80, 40.4, 0.18, 3.55, 4.4, 'whitePorcelain', { color: [0.62, 0.66, 0.66], collide: true });
-    wBox(-7.6, 1.80, 40.6, 6.4,  3.55, 0.18, 'whitePorcelain', { color: [0.62, 0.66, 0.66], collide: true });
-    wBox(-7.6, 1.80, 47.4, 6.4,  3.55, 0.18, 'whitePorcelain', { color: [0.62, 0.66, 0.66], collide: true });
-    [37.2, 43.8].forEach((cz) => {
-      wBox(-7.2, 0.74, cz - 1.4, 1.35, 0.06, 0.68, 'woodFurniture', { collide: true });
-      wBox(-9.5, 0.44, cz + 1.0, 0.85, 0.82, 1.95, 'chromePolished', { collide: true });
-      wBox(-9.5, 0.90, cz + 1.0, 0.82, 0.12, 1.92, 'whitePorcelain', { color: [0.68, 0.72, 0.74] });
+    wBox(-4.4, 1.80, 35.0, 0.18, 3.55, 2.8, 'abandonedHospWall', { color: [0.76, 0.80, 0.78], uvScale: [1, 2], collide: true });
+    wBox(-4.4, 1.80, 40.4, 0.18, 3.55, 4.4, 'abandonedHospWall', { color: [0.76, 0.80, 0.78], uvScale: [2, 2], collide: true });
+    wBox(-7.6, 1.80, 40.6, 6.4,  3.55, 0.18, 'abandonedHospWall', { color: [0.76, 0.80, 0.78], uvScale: [3, 2], collide: true });
+    wBox(-7.6, 1.80, 47.4, 6.4,  3.55, 0.18, 'abandonedHospWall', { color: [0.76, 0.80, 0.78], uvScale: [3, 2], collide: true });
+    [37.2, 43.8].forEach((cz, idx) => {
+      wBox(-7.2, 0.74, cz - 1.4, 1.35, 0.06, 0.68, 'woodFurniture', { color: [0.30, 0.24, 0.19], collide: true });
+      wBox(-9.5, 0.44, cz + 1.0, 0.85, 0.82, 1.95, 'chromePolished', { color: [0.46, 0.49, 0.48], collide: true });
+      wBox(-9.5, 0.90, cz + 1.0, 0.82, 0.12, 1.92, 'whitePorcelain', { color: [0.58, 0.60, 0.58] });
+      // Medicine locker + fallen chart against outer wall
+      wBox(-10.25, 1.05, cz - 1.6, 0.42, 2.05, 0.92, 'metal', { color: [0.24, 0.28, 0.27] });
+      if (idx === 1) {
+        engine.addNode({ pos: [-9.8, 0.55, cz + 2.3], mesh: engine.cylinder(0.11, 0.11, 1.08, 12), tex: 'metal', color: [0.16, 0.38, 0.24] });
+      }
     });
 
-    wBox(4.4, 1.80, 35.0, 0.18, 3.55, 2.8, 'whitePorcelain', { color: [0.62, 0.66, 0.66], collide: true });
-    wBox(4.4, 1.80, 40.4, 0.18, 3.55, 4.4, 'whitePorcelain', { color: [0.62, 0.66, 0.66], collide: true });
-    wBox(7.6, 1.80, 47.4, 6.4,  3.55, 0.18, 'whitePorcelain', { color: [0.62, 0.66, 0.66], collide: true });
+    wBox(4.4, 1.80, 35.0, 0.18, 3.55, 2.8, 'abandonedHospWall', { color: [0.76, 0.80, 0.78], uvScale: [1, 2], collide: true });
+    wBox(4.4, 1.80, 40.4, 0.18, 3.55, 4.4, 'abandonedHospWall', { color: [0.76, 0.80, 0.78], uvScale: [2, 2], collide: true });
+    wBox(7.6, 1.80, 47.4, 6.4,  3.55, 0.18, 'abandonedHospWall', { color: [0.76, 0.80, 0.78], uvScale: [3, 2], collide: true });
     [35.6, 39.2, 42.6, 45.6].forEach((bz, bi) => {
       const bx = 9.25;
-      wBox(bx, 0.38, bz, 1.95, 0.12, 0.92, 'chromePolished', { collide: true });
-      wBox(bx, 0.52, bz, 1.84, 0.16, 0.86, 'whitePorcelain', { color: [0.70, 0.72, 0.74] });
-      wBox(bx - 0.24, 0.62, bz, 1.24, 0.04, 0.88, 'clothesFabric', { color: bi === 2 ? [0.58, 0.24, 0.24] : [0.30, 0.54, 0.64] });
+      wBox(bx, 0.38, bz, 1.95, 0.12, 0.92, 'chromePolished', { color: [0.50, 0.53, 0.52], collide: true });
+      // Bed headboard/footboard rails & soiled pillow + IV drip poles
+      wBox(bx + 0.92, 0.64, bz, 0.05, 0.62, 0.92, 'chromePolished', { color: [0.46, 0.48, 0.48] });
+      wBox(bx - 0.92, 0.54, bz, 0.05, 0.42, 0.92, 'chromePolished', { color: [0.46, 0.48, 0.48] });
+      wBox(bx, 0.52, bz, 1.84, 0.16, 0.86, 'whitePorcelain', { color: [0.58, 0.60, 0.58] });
+      wBox(bx + 0.64, 0.64, bz, 0.36, 0.09, 0.56, 'clothesFabric', { color: [0.60, 0.58, 0.54] });
+      wBox(bx - 0.24, 0.62, bz, 1.24, 0.04, 0.88, 'clothesFabric', { color: bi === 2 ? [0.44, 0.16, 0.16] : [0.24, 0.42, 0.48] });
+      // IV stand pole + crooked top arm + IV bag
       engine.addNode({ pos: [bx + 0.72, 0.96, bz + 0.58], mesh: engine.cylinder(0.015, 0.015, 1.92, 8), tex: 'chromePolished' });
-      wBox(bx + 0.57, 1.24, bz - 0.58, 0.02, 0.16, 0.18, 'lampGlow', { color: bi === 1 ? [1.0, 0.22, 0.18] : [0.35, 0.95, 0.65], emissive: 0.65 });
+      wBox(bx + 0.72, 1.88, bz + 0.58, 0.32, 0.02, 0.02, 'chromePolished', { rot: [0, 0, bi === 1 ? 0.18 : 0] });
+      wBox(bx + 0.84, 1.72, bz + 0.58, 0.06, 0.18, 0.10, 'whitePorcelain', { color: [0.68, 0.74, 0.72] });
+      // Torn privacy partition curtain between beds
+      if (bi < 3) {
+        wBox(bx - 0.05, 1.55, bz + 1.72, 1.65, 1.72, 0.03, 'clothesFabric', { color: [0.34, 0.44, 0.42], rot: [0, 0.08 * (bi % 2 === 0 ? 1 : -1), 0] });
+      }
+      wBox(bx + 0.57, 1.24, bz - 0.58, 0.02, 0.16, 0.18, 'lampGlow', { color: bi === 1 ? [1.0, 0.22, 0.18] : [0.28, 0.78, 0.52], emissive: 0.42 });
     });
 
     // --- WAY 1: HOSPITAL ELEVATOR SHAFT + ANIMATED CAB (x in [-10.8..-7.2], z in [48.6..51.6]) ---
@@ -1992,59 +2125,207 @@
       wBox(-7.08, fl * FH + 1.35, 51.35, 0.02, 0.10, 0.10, 'lampGlow', { color: [0.35, 0.95, 0.55], emissive: 0.75, interactable: elevatorInteract });
     }
 
-    // --- WAY 2: MAIN INTERIOR STAIRWELL (East-Rear x in [8.2..10.6], z in [48.2..56.0], Floors 1->4) ---
+    // --- WAY 2: MAIN INTERIOR STAIRWELL (East-Rear x in [8.2..10.6], z in [48.6..54.8] + Solid Top Landing z=54.8..56.3) ---
     const mainStairFlights = [];
+    for (let fl = 0; fl < 4; fl++) {
+      // Overhead 'SAÍDA DE EMERGÊNCIA' sign marking the main interior stairwell on every floor
+      wBox(9.45, fl * FH + 2.86, 48.24, 0.96, 0.34, 0.06, 'emergencyExitSign', { stretchUV: true, emissive: 0.68 });
+    }
     for (let fl = 0; fl < 3; fl++) {
       const baseY = fl * FH;
       const steps = 14;
-      const zStart = 48.6, zEnd = 55.4;
+      const zStart = 48.6, zEnd = 54.8;
       for (let si = 0; si < steps; si++) {
         const sy = baseY + ((si + 0.5) / steps) * FH;
         const sz = zStart + ((si + 0.5) / steps) * (zEnd - zStart);
         wBox(9.45, sy, sz, 2.35, (FH / steps) + 0.06, ((zEnd - zStart) / steps) + 0.08, 'concrete', { color: [0.64, 0.68, 0.68] });
       }
       // Guardrail post & brushed chrome handrail
-      wBox(8.22, baseY + FH * 0.5 + 0.45, 52.0, 0.08, 0.08, 7.2, 'chromePolished', { rot: [-Math.atan2(FH, zEnd - zStart), 0, 0] });
-      mainStairFlights.push({ x1: 8.1, x2: 10.75, z1: 48.3, z2: 55.7, y0: baseY, y1: baseY + FH });
+      wBox(8.22, baseY + FH * 0.5 + 0.45, 51.7, 0.08, 0.08, 6.8, 'chromePolished', { rot: [-Math.atan2(FH, zEnd - zStart), 0, 0] });
+      mainStairFlights.push({ x1: 8.05, x2: 10.78, z1: 48.35, z2: 54.95, y0: baseY, y1: baseY + FH, dir: 1, steps: 14 });
     }
 
-    // --- WAY 3: EXTERIOR FIRE-ESCAPE EMERGENCY STAIRCASE (West outside wall x in [-13.4..-11.0], z in [44.2..51.8]) ---
+    // --- WAY 3: EXTERIOR SWITCHBACK (U-TURN) FIRE-ESCAPE STAIRCASE (West outside wall, aligned directly to all 4 Emergency Exit Doors at z=44.3!) ---
     const extStairFlights = [];
+    // Four full-height vertical steel corner support columns anchoring the exterior fire-escape tower
+    [[-14.78, 43.18], [-14.78, 52.12], [-11.08, 52.12]].forEach(([cx, cz]) => {
+      wBox(cx, hTotalH * 0.5, cz, 0.14, hTotalH, 0.14, 'metal', { color: [0.22, 0.25, 0.27] });
+    });
+    // Floor 1..4 Emergency Door Landings directly outside each floor's 'SAÍDA DE EMERGÊNCIA' door (x in [-14.8..-10.9], z in [43.1..45.5])
+    for (let fl = 0; fl < 4; fl++) {
+      const fy = fl * FH;
+      if (fl > 0) {
+        wBox(-12.85, fy - 0.06, 44.3, 3.9, 0.12, 2.4, 'metal', { color: [0.30, 0.34, 0.36] });
+        // Perimeter safety railings on upper floor door landings (South z=43.15 & West x=-14.75)
+        wBox(-12.85, fy + 0.96, 43.15, 3.85, 0.06, 0.06, 'brassPolished');
+        wBox(-12.85, fy + 0.48, 43.15, 3.85, 0.04, 0.04, 'metal', { color: [0.24, 0.27, 0.29] });
+        wBox(-14.75, fy + 0.96, 44.30, 0.06, 0.06, 2.35, 'brassPolished');
+        wBox(-14.75, fy + 0.48, 44.30, 0.06, 0.04, 2.35, 'metal', { color: [0.24, 0.27, 0.29] });
+      }
+    }
     for (let fl = 0; fl < 3; fl++) {
       const baseY = fl * FH;
-      const steps = 14;
-      const zStart = 44.8, zEnd = 51.4;
-      for (let si = 0; si < steps; si++) {
-        const sy = baseY + ((si + 0.5) / steps) * FH;
-        const sz = zStart + ((si + 0.5) / steps) * (zEnd - zStart);
-        wBox(-12.2, sy, sz, 2.15, 0.10, ((zEnd - zStart) / steps) + 0.08, 'metal', { color: [0.34, 0.38, 0.40] });
+      const midY = baseY + FH * 0.5;
+      const halfSteps = 8;
+      const zStart = 45.5, zEnd = 50.3;
+      const stepRun = (zEnd - zStart) / halfSteps;
+      const slopeAng = Math.atan2(FH * 0.5, zEnd - zStart);
+
+      // Half-Flight A (Inner lane x=-11.90): climbs from Door Landing (z=45.5, baseY) -> Mid Turnaround Landing (z=50.3, midY)
+      for (let si = 0; si < halfSteps; si++) {
+        const sy = baseY + ((si + 0.5) / halfSteps) * (FH * 0.5);
+        const sz = zStart + (si + 0.5) * stepRun;
+        wBox(-11.90, sy, sz, 1.72, 0.09, stepRun + 0.06, 'metal', { color: [0.34, 0.38, 0.40] });
       }
-      // Landing deck outside next floor's West Fire-Escape door (z=43.2..45.2 & z=51.4..52.8)
-      wBox(-12.2, baseY + FH - 0.05, 52.0, 2.4, 0.12, 1.5, 'metal', { color: [0.30, 0.34, 0.36] });
-      wBox(-12.2, baseY + FH - 0.05, 44.2, 2.4, 0.12, 1.6, 'metal', { color: [0.30, 0.34, 0.36] });
-      wBox(-13.35, baseY + FH * 0.5 + 0.5, 48.1, 0.08, 0.08, 7.0, 'brassPolished', { rot: [-Math.atan2(FH, zEnd - zStart), 0, 0] });
-      extStairFlights.push({ x1: -13.5, x2: -10.8, z1: 44.4, z2: 51.7, y0: baseY, y1: baseY + FH });
+      wBox(-12.82, baseY + FH * 0.25 + 0.48, 47.9, 0.06, 0.06, 5.2, 'brassPolished', { rot: [-slopeAng, 0, 0] });
+      extStairFlights.push({ x1: -12.85, x2: -10.95, z1: 45.35, z2: 50.45, y0: baseY, y1: midY, dir: 1, steps: halfSteps });
+
+      // Mid-Floor Turnaround Landing (x in [-14.8..-11.0], z in [50.3..52.2], y = midY) + Safety Railings
+      wBox(-12.90, midY - 0.06, 51.25, 3.85, 0.12, 1.95, 'metal', { color: [0.28, 0.32, 0.34] });
+      wBox(-12.90, midY + 0.96, 52.16, 3.85, 0.06, 0.06, 'brassPolished');
+      wBox(-12.90, midY + 0.48, 52.16, 3.85, 0.04, 0.04, 'metal', { color: [0.24, 0.27, 0.29] });
+      wBox(-14.75, midY + 0.96, 51.25, 0.06, 0.06, 1.90, 'brassPolished');
+
+      // Half-Flight B (Outer lane x=-13.85): climbs BACK from Mid Landing (z=50.3, midY) -> Next Floor Door Landing (z=45.5, baseY + FH)!
+      for (let si = 0; si < halfSteps; si++) {
+        const sy = midY + ((si + 0.5) / halfSteps) * (FH * 0.5);
+        const sz = zEnd - (si + 0.5) * stepRun;
+        wBox(-13.85, sy, sz, 1.72, 0.09, stepRun + 0.06, 'metal', { color: [0.34, 0.38, 0.40] });
+      }
+      wBox(-14.75, midY + FH * 0.25 + 0.48, 47.9, 0.06, 0.06, 5.2, 'brassPolished', { rot: [slopeAng, 0, 0] });
+      extStairFlights.push({ x1: -14.80, x2: -12.90, z1: 45.35, z2: 50.45, y0: midY, y1: baseY + FH, dir: -1, steps: halfSteps });
     }
 
-    // --- FLOORS 2, 3 & 4 INTERIOR DETAILS (Beds, Desks, Blood & Floor 4 Surgical Massacre + Eating Monster!) ---
-    [1, 2].forEach((fl) => {
-      const fy = fl * FH;
-      wBox(-3.5, fy + 0.44, 42.0, 1.0, 0.84, 0.65, 'chromePolished', { collide: true }); // Med cart
-      wBox( 4.5, fy + 0.40, 38.2, 1.3, 0.78, 0.72, 'woodFurniture', { collide: true }); // Nursing station desk
-      wBox( 0.0, fy + 0.44, 46.0, 0.85, 0.82, 1.95, 'chromePolished', { collide: true }); // Gurney
-      wBox( 0.0, fy + 0.90, 46.0, 0.80, 0.10, 1.90, 'whitePorcelain');
-    });
+    // Unified authoritative vertical support resolver for Hospital Floors, Elevator, Interior Stairs & Exterior Switchback Fire Escape!
+    function getSupportY(px, py, pz) {
+      if (py <= -1.5) return 0.0;
+      // 1. Inside Elevator Cab
+      if (px >= -10.6 && px <= -7.3 && pz >= 48.6 && pz <= 51.6) {
+        return state.elevatorY;
+      }
+      // 2. Active stair flight (interior or exterior switchback)
+      const allFlights = mainStairFlights.concat(extStairFlights);
+      let bestFlightY = null;
+      let bestFlightDiff = 999;
+      for (let i = 0; i < allFlights.length; i++) {
+        const sf = allFlights[i];
+        if (px >= sf.x1 && px <= sf.x2 && pz >= sf.z1 && pz <= sf.z2) {
+          const tRaw = Math.max(0, Math.min(1, (pz - sf.z1) / (sf.z2 - sf.z1)));
+          const t = sf.dir === -1 ? (1.0 - tRaw) : tRaw;
+          const nSteps = sf.steps || 14;
+          const tSteps = Math.round(t * nSteps) / nSteps;
+          const rY = sf.y0 + tSteps * (sf.y1 - sf.y0);
+          // Candidate flight must be reachable by step-up (rY <= py + 0.65) or below player (within 1.55m)
+          if (rY <= py + 0.65 && py - rY <= 1.55) {
+            const diff = Math.abs(py - rY);
+            if (diff < bestFlightDiff) {
+              bestFlightDiff = diff;
+              bestFlightY = rY;
+            }
+          }
+        }
+      }
+      if (bestFlightY !== null) return bestFlightY;
 
-    // FLOOR 4 (y = 10.80): CENTRO CIRÚRGICO + MASSACRE VICTIMS + MONSTER DEVOURING BODY!
+      // 3. Exterior Mid-Floor Turnaround Landings (y = 1.8, 5.4, 9.0, plus ground 0.0)
+      if (px >= -14.85 && px <= -10.95 && pz >= 50.25 && pz <= 52.35) {
+        let bestMid = 0.0;
+        for (let fl = 0; fl < 3; fl++) {
+          const my = fl * FH + FH * 0.5;
+          if (my <= py + 0.65) bestMid = my;
+        }
+        return bestMid;
+      }
+
+      // 4. Exterior Emergency Door Landings (x in [-14.85..-10.85], z in [43.0..45.55])
+      if (px >= -14.85 && px <= -10.85 && pz >= 43.0 && pz <= 45.55) {
+        const flBelow = Math.max(0, Math.min(3, Math.floor((py + 0.65) / FH)));
+        return flBelow * FH;
+      }
+
+      // 5. Interior Hospital Floors (Floors 1..4)
+      if (px >= -10.95 && px <= 10.95 && pz >= 33.4 && pz <= 56.5) {
+        // Inside open stairwell shaft (not on a flight): fall to floor directly below
+        if (px > 8.05 && pz > 48.25 && pz < 54.85) {
+          const flBelow = Math.max(0, Math.min(3, Math.floor((py + 0.15) / FH)));
+          return flBelow * FH;
+        }
+        const flBelow = Math.max(0, Math.min(3, Math.floor((py + 0.65) / FH)));
+        return flBelow * FH;
+      }
+      return 0.0;
+    }
+
+    // --- FLOORS 2, 3 & 4 ABANDONED INTERIOR DETAILS (UTI, Necrotério, Centro Cirúrgico + Broken Ceiling Panels) ---
+    // Floor 2 (UTI & Isolamento)
+    {
+      const fy = FH;
+      wBox(-3.5, fy + 0.44, 42.0, 1.0, 0.84, 0.65, 'chromePolished', { color: [0.48, 0.50, 0.50], collide: true }); // Med cart
+      wBox( 4.5, fy + 0.40, 38.2, 1.3, 0.78, 0.72, 'woodFurniture', { color: [0.30, 0.24, 0.19], collide: true }); // Nursing station desk
+      wBox( 0.0, fy + 0.44, 46.0, 0.85, 0.82, 1.95, 'chromePolished', { color: [0.48, 0.50, 0.50], collide: true }); // Gurney
+      wBox( 0.0, fy + 0.90, 46.0, 0.80, 0.10, 1.90, 'whitePorcelain', { color: [0.58, 0.60, 0.58] });
+      // UTI patient beds along East & West walls + oxygen tanks + fallen ceiling tiles & hanging cable
+      [36.5, 40.8].forEach((uz, ui) => {
+        wBox(9.1, fy + 0.42, uz, 1.92, 0.12, 0.94, 'chromePolished', { color: [0.46, 0.48, 0.48], collide: true });
+        wBox(9.1, fy + 0.54, uz, 1.82, 0.14, 0.86, 'whitePorcelain', { color: [0.56, 0.58, 0.56] });
+        wBox(8.8, fy + 0.62, uz, 1.18, 0.04, 0.86, 'clothesFabric', { color: ui === 0 ? [0.22, 0.38, 0.42] : [0.42, 0.18, 0.18] });
+        engine.addNode({ pos: [9.8, fy + 0.54, uz + 0.65], mesh: engine.cylinder(0.10, 0.10, 1.06, 10), tex: 'metal', color: [0.16, 0.36, 0.22] });
+        engine.addNode({ pos: [8.4, fy + 0.96, uz - 0.58], mesh: engine.cylinder(0.015, 0.015, 1.92, 8), tex: 'chromePolished' });
+      });
+      wBox(-8.9, fy + 0.42, 37.8, 1.90, 0.12, 0.92, 'chromePolished', { color: [0.46, 0.48, 0.48], collide: true });
+      wBox(-8.9, fy + 0.54, 37.8, 1.80, 0.14, 0.84, 'whitePorcelain', { color: [0.56, 0.58, 0.56] });
+      wBox(-10.1, fy + 1.05, 41.2, 0.48, 2.08, 1.25, 'metal', { color: [0.22, 0.26, 0.25] });
+      wBox( 1.2, fy + 0.02, 41.4, 0.64, 0.02, 0.64, 'ceiling', { color: [0.38, 0.40, 0.38], rot: [0.04, 0.42, 0] }); // Fallen ceiling tile
+      wBox(-1.4, fy + 2.85, 44.5, 0.03, 1.15, 0.03, 'metal', { color: [0.08, 0.08, 0.09], rot: [0.18, 0, -0.22] }); // Hanging conduit cable
+    }
+
+    // Floor 3 (Ala de Preparo & Necrotério — Stainless Morgue Body Drawers & Autopsy Tables!)
+    {
+      const fy = FH * 2;
+      wBox(-3.5, fy + 0.44, 42.0, 1.0, 0.84, 0.65, 'chromePolished', { color: [0.48, 0.50, 0.50], collide: true });
+      wBox( 4.5, fy + 0.40, 38.2, 1.3, 0.78, 0.72, 'woodFurniture', { color: [0.28, 0.22, 0.18], collide: true });
+      wBox( 0.0, fy + 0.44, 46.0, 0.85, 0.82, 1.95, 'chromePolished', { color: [0.48, 0.50, 0.50], collide: true });
+      wBox( 0.0, fy + 0.90, 46.0, 0.80, 0.10, 1.90, 'whitePorcelain', { color: [0.56, 0.58, 0.56] });
+      // Stainless-steel Morgue Body Locker Wall along East wall (x=9.85, z=36.0..44.0)
+      wBox(9.95, fy + 1.35, 39.8, 1.40, 2.70, 5.4, 'metal', { color: [0.28, 0.31, 0.32], collide: true });
+      for (let col = 0; col < 3; col++) {
+        for (let row = 0; row < 2; row++) {
+          const mz = 37.8 + col * 1.95;
+          const my = fy + 0.68 + row * 1.24;
+          const pulledOut = (col === 1 && row === 0) ? -0.78 : 0.0;
+          wBox(9.22 + pulledOut, my, mz, 0.08, 1.02, 1.65, 'chromePolished', { color: [0.46, 0.50, 0.52] });
+          wBox(9.14 + pulledOut, my, mz, 0.04, 0.08, 0.28, 'metal', { color: [0.16, 0.18, 0.18] });
+          if (pulledOut < 0) {
+            // Slid-out empty steel autopsy tray stained red
+            wBox(8.75, my - 0.18, mz, 1.15, 0.05, 1.48, 'chromePolished', { color: [0.44, 0.46, 0.46] });
+          }
+        }
+      }
+      // Autopsy stainless table on West side (x=-6.8, z=44.6) + formalin crates
+      wBox(-6.8, fy + 0.44, 44.6, 0.92, 0.84, 2.10, 'chromePolished', { color: [0.48, 0.52, 0.54], collide: true });
+      wBox(-6.8, fy + 0.88, 44.6, 0.88, 0.06, 2.04, 'chromePolished', { color: [0.58, 0.62, 0.64] });
+      wBox(-9.5, fy + 0.32, 36.8, 0.72, 0.64, 0.72, 'woodFurniture', { color: [0.24, 0.20, 0.16] });
+      wBox(-9.5, fy + 0.92, 36.8, 0.62, 0.56, 0.62, 'woodFurniture', { color: [0.28, 0.22, 0.17], rot: [0, 0.24, 0] });
+    }
+
+    // FLOOR 4 (y = 10.80): CENTRO CIRÚRGICO EM RUÍNAS + MASSACRE VICTIMS + MONSTER DEVOURING BODY!
     const f4Y = FH * 3;
-    wBox(-3.1, f4Y + 1.80, 47.4, 2.8, 3.55, 0.18, 'whitePorcelain', { color: [0.62, 0.66, 0.66], collide: true });
-    wBox( 3.1, f4Y + 1.80, 47.4, 2.8, 3.55, 0.18, 'whitePorcelain', { color: [0.62, 0.66, 0.66], collide: true });
+    wBox(-3.1, f4Y + 1.80, 47.4, 2.8, 3.55, 0.18, 'abandonedHospWall', { color: [0.76, 0.78, 0.76], uvScale: [2, 2], collide: true });
+    wBox( 3.1, f4Y + 1.80, 47.4, 2.8, 3.55, 0.18, 'abandonedHospWall', { color: [0.76, 0.78, 0.76], uvScale: [2, 2], collide: true });
     wBox( 0.0, f4Y + 2.66, 47.28, 1.4, 0.18, 0.12, 'lampGlow', { color: [0.95, 0.18, 0.16], emissive: 0.65 });
+    // Center Operating Table
     engine.addNode({ pos: [0, f4Y + 0.42, 52.0], mesh: engine.cylinder(0.24, 0.30, 0.84, 14), tex: 'chromePolished' });
     wBox(0, f4Y + 0.88, 52.0, 0.82, 0.14, 2.20, 'metal', { color: [0.20, 0.24, 0.26], collide: true });
-    wBox(0, f4Y + 0.98, 52.0, 0.78, 0.08, 2.12, 'clothesFabric', { color: [0.16, 0.46, 0.44] });
-    engine.addNode({ pos: [0, f4Y + 2.48, 52.0], mesh: engine.cylinder(0.46, 0.18, 0.16, 16), tex: 'whitePorcelain', color: [0.66, 0.70, 0.72] });
-    engine.addNode({ pos: [0, f4Y + 2.39, 52.0], mesh: engine.cylinder(0.36, 0.36, 0.03, 16), tex: 'lampGlow', color: [0.90, 0.98, 1.0], emissive: 0.42 });
+    wBox(0, f4Y + 0.98, 52.0, 0.78, 0.08, 2.12, 'clothesFabric', { color: [0.16, 0.38, 0.36] });
+    // Hanging crooked surgical reflector + broken monitor cart + surgical tray stand + overturned carts
+    engine.addNode({ pos: [0, f4Y + 2.48, 52.0], rot: [0.14, 0, -0.22], mesh: engine.cylinder(0.46, 0.18, 0.16, 16), tex: 'whitePorcelain', color: [0.56, 0.60, 0.62] });
+    engine.addNode({ pos: [0, f4Y + 2.39, 52.0], rot: [0.14, 0, -0.22], mesh: engine.cylinder(0.36, 0.36, 0.03, 16), tex: 'lampGlow', color: [0.78, 0.88, 0.90], emissive: 0.16 });
+    wBox(-1.65, f4Y + 0.68, 52.1, 0.56, 1.32, 0.52, 'chromePolished', { color: [0.46, 0.49, 0.48], collide: true });
+    wBox(-1.65, f4Y + 1.52, 52.1, 0.52, 0.40, 0.38, 'metal', { color: [0.14, 0.16, 0.18] });
+    wBox(-1.65, f4Y + 1.52, 51.90, 0.42, 0.28, 0.02, 'lampGlow', { color: [0.90, 0.18, 0.16], emissive: 0.42 }); // Flatline red monitor!
+    wBox( 1.52, f4Y + 0.48, 51.9, 0.68, 0.92, 0.48, 'chromePolished', { color: [0.46, 0.48, 0.48] });
+    wBox(-3.6,  f4Y + 0.02, 50.4, 0.66, 0.02, 0.66, 'ceiling', { color: [0.36, 0.38, 0.36], rot: [0, 0.62, 0] });
+    wBox( 2.2,  f4Y + 2.90, 49.4, 0.03, 1.25, 0.03, 'metal', { color: [0.08, 0.09, 0.10], rot: [0.22, 0, 0.16] }); // Dangling cable in OR!
 
     // Organic curved multi-lobe volumetric blood puddles + arterial splash droplets (NEVER blocky rectangles!)
     function makeBloodPuddleMesh(rx, rz, seed) {
@@ -2106,17 +2387,60 @@
       [0.0, f4Y, 51.8, 1.18, 1.05, 5.1], [0.2, f4Y, 48.8, 0.70, 0.82, 6.2]
     ].forEach(([bx, by, bz, rx, rz, sd]) => spawnBloodPuddle(bx, by, bz, rx, rz, sd));
 
-    // Subtle Dim Flickering Fluorescent Hospital Lights (preventing glare!)
+    // Multi-Circuit Abandoned Hospital Fluorescent Fixtures (initially OFF until Giant HGP Generator runs!)
+    // Circuits: 'steady' (works cleanly), 'dead' (burnt out permanently), 'coupled_a' & 'coupled_b' (fail together in synchronized waves!)
     const hospitalLights = [];
-    for (let fl = 0; fl < 4; fl++) {
-      const ly = fl * FH + 3.25;
-      const bulb1 = wBox(0, ly + 0.22, 39.0, 1.2, 0.06, 0.16, 'lampGlow', { color: [0.58, 0.70, 0.74], emissive: 0.34, dynamic: true });
-      const l1 = engine.addLight([0, ly, 39.0], [0.42, 0.52, 0.56], 4.2, true);
-      const bulb2 = wBox(0, ly + 0.22, 50.5, 1.2, 0.06, 0.16, 'lampGlow', { color: [0.72, 0.32, 0.30], emissive: 0.32, dynamic: true });
-      const l2 = engine.addLight([0, ly, 50.5], fl === 3 ? [0.58, 0.24, 0.22] : [0.40, 0.50, 0.54], 4.0, true);
-      hospitalLights.push({ light: l1, bulb: bulb1, seed: fl * 3.1 + 0.7, baseRange: 4.2 });
-      hospitalLights.push({ light: l2, bulb: bulb2, seed: fl * 5.7 + 2.3, baseRange: 4.0 });
-    }
+    const lightDefs = [
+      // Floor 1 (Lobby, Mid Hall, East Ward, Rear Corridor)
+      { fl: 0, x: 0.0, z: 36.6, circuit: 'steady',    range: 4.8 },
+      { fl: 0, x: 0.0, z: 42.6, circuit: 'coupled_a', range: 4.5 },
+      { fl: 0, x: 6.0, z: 42.6, circuit: 'dead',      range: 4.2 },
+      { fl: 0, x: 0.0, z: 50.6, circuit: 'coupled_a', range: 4.4 },
+      // Floor 2 (UTI)
+      { fl: 1, x: 0.0, z: 36.6, circuit: 'coupled_a', range: 4.5 },
+      { fl: 1, x: 0.0, z: 42.6, circuit: 'steady',    range: 4.6 },
+      { fl: 1, x: 6.0, z: 42.6, circuit: 'coupled_b', range: 4.2 },
+      { fl: 1, x: 0.0, z: 50.6, circuit: 'dead',      range: 4.2 },
+      // Floor 3 (Preparo & Necrotério)
+      { fl: 2, x: 0.0, z: 36.6, circuit: 'dead',      range: 4.2 },
+      { fl: 2, x: 0.0, z: 42.6, circuit: 'coupled_b', range: 4.5 },
+      { fl: 2, x: 6.0, z: 42.6, circuit: 'steady',    range: 4.4 },
+      { fl: 2, x: 0.0, z: 50.6, circuit: 'coupled_b', range: 4.4 },
+      // Floor 4 (Centro Cirúrgico)
+      { fl: 3, x: 0.0, z: 36.6, circuit: 'coupled_b', range: 4.4 },
+      { fl: 3, x: 0.0, z: 42.6, circuit: 'steady',    range: 4.6 },
+      { fl: 3, x: 6.0, z: 42.6, circuit: 'dead',      range: 4.2 },
+      { fl: 3, x: 0.0, z: 50.6, circuit: 'steady',    range: 4.3, isOR: true }
+    ];
+    lightDefs.forEach((ld, idx) => {
+      const floorY = ld.fl * FH;
+      const ly = floorY + 3.28;
+      // Ceiling metal ballast troffer housing
+      wBox(ld.x, ly + 0.24, ld.z, 1.32, 0.06, 0.30, 'metal', { color: [0.22, 0.24, 0.24] });
+      const baseCol = ld.isOR ? [0.74, 0.30, 0.28] : [0.60, 0.72, 0.75];
+      const bulb1 = wBox(ld.x, ly + 0.19, ld.z - 0.055, 1.20, 0.04, 0.045, 'lampGlow', { color: baseCol, emissive: 0.01, dynamic: true });
+      const bulb2 = wBox(ld.x, ly + 0.19, ld.z + 0.055, 1.20, 0.04, 0.045, 'lampGlow', { color: baseCol, emissive: 0.01, dynamic: true });
+      const lCol = ld.isOR ? [0.64, 0.22, 0.20] : [0.46, 0.58, 0.62];
+      const ptLight = engine.addLight([ld.x, ly, ld.z], lCol, ld.range, false);
+      const shards = engine.addNode({ pos: [ld.x, floorY + 0.012, ld.z], visible: false });
+      for (let si = 0; si < 5; si++) {
+        wBox((si - 2) * 0.22, 0, ((si * 37) % 10 - 5) * 0.06, 0.08, 0.008, 0.04, 'lampGlow', { color: [0.65, 0.74, 0.76], rot: [0, si * 0.9, 0], parent: shards });
+      }
+      hospitalLights.push({
+        light: ptLight,
+        bulb: bulb1,
+        bulb2,
+        shards,
+        floor: ld.fl,
+        pos: [ld.x, ly, ld.z],
+        circuit: ld.circuit,
+        broken: false,
+        currentlyLit: false,
+        seed: idx * 2.31 + 0.7,
+        baseRange: ld.range
+      });
+    });
+    state.hospitalLights = hospitalLights;
 
     // --- 3D MONSTER STARTING ON FLOOR 4 EATING A VICTIM ([-0.65, 10.80, 51.4]) ---
     if (global.MonsterFactory && global.MonsterFactory.createMonster) {
@@ -2153,6 +2477,12 @@
 
       const totalWatts = (loadInfo && typeof loadInfo.totalWatts === 'number') ? loadInfo.totalWatts : 0;
       const items = (loadInfo && Array.isArray(loadInfo.items)) ? loadInfo.items : [];
+      state.lastBreakers = (loadInfo && loadInfo.breakers) ? loadInfo.breakers : state.lastBreakers;
+      const camsLive = state.powerOn && (!state.lastBreakers || state.lastBreakers.cameras);
+      for (let ci = 0; ci < state.cameras.length; ci++) {
+        const camLed = state.cameras[ci].led;
+        if (camLed) camLed.emissive = camsLive ? 0.95 : 0.0;
+      }
       state.currentWatts = state.powerOn ? totalWatts : 0;
       state.activeLoads = state.powerOn ? items : [];
 
@@ -2253,43 +2583,75 @@
       }
       elevatorCab.pos[1] = state.elevatorY;
 
-      // Walkable 4-Story Interior & Emergency Staircases!
+      // Walkable 4-Story Interior & Switchback Emergency Fire-Escape Staircases (unified with main.js via getSupportY!)
       const px = engine.player.x, pz = engine.player.z;
       let py = engine.player.y;
-      if (py > -1.5) { // Skip if player is down in house basement
-        let onStair = false;
-        const allFlights = mainStairFlights.concat(extStairFlights);
-        for (const sf of allFlights) {
-          if (px >= sf.x1 && px <= sf.x2 && pz >= sf.z1 && pz <= sf.z2) {
-            const tRamp = (pz - sf.z1) / (sf.z2 - sf.z1);
-            const rY = sf.y0 + tRamp * (sf.y1 - sf.y0);
-            if (Math.abs(py - rY) <= 1.25) {
-              engine.player.y = rY;
-              py = rY;
-              onStair = true;
-              break;
-            }
-          }
-        }
-        // Snap cleanly to current story landing outside stairs/elevator
-        const inHospFloor = (px >= -11.0 && px <= 11.0 && pz >= 33.4 && pz <= 56.5);
-        const onExtLanding = (px >= -13.6 && px <= -10.8 && pz >= 43.2 && pz <= 53.0);
-        if (!onStair && (inHospFloor || onExtLanding)) {
-          const fl = Math.max(0, Math.min(3, Math.round(py / FH)));
-          engine.player.y = fl * FH;
-        } else if (!inHospFloor && !onExtLanding && !onStair && py > 0.1) {
-          engine.player.y = 0;
+      if (py > -1.5 && pz >= 33.0 && !(engine.player.vy > 0.5)) {
+        const supY = getSupportY(px, py, pz);
+        if (supY > py && (supY - py) <= 0.65) {
+          engine.player.y += (supY - py) * Math.min(1, clDt * 26);
+          if (Math.abs(supY - engine.player.y) < 0.01) engine.player.y = supY;
+          engine.player.vy = 0;
+          py = engine.player.y;
+        } else if (py > supY && (py - supY) <= 0.55) {
+          engine.player.y += (supY - py) * Math.min(1, clDt * 22);
+          py = engine.player.y;
         }
       }
 
-      // Weak Flickering Hospital Lights on all 4 floors!
+      // Multi-Circuit Hospital Lighting (OFF when generator is off; mixed steady, dead & coupled failing circuits when ON!)
+      const hospPower = !!(state.hospitalPowerOn && state.hospitalFuel > 0);
+      const calcCoupled = (cycLen, phaseOffset) => {
+        if (!hospPower) return { on: false, mult: 0.0, justDropped: false };
+        const ph = (timeAcc + phaseOffset) % cycLen;
+        if (ph > cycLen - 2.4) {
+          // Synchronized blackout across all fixtures on this coupled circuit!
+          return { on: false, mult: 0.0, justDropped: ph < (cycLen - 2.4 + clDt * 1.6) };
+        }
+        if (ph > cycLen - 3.6) {
+          // Electrical sag & rapid 60Hz stutter right before synchronized trip
+          const sag = 0.25 + 0.45 * Math.abs(Math.sin(timeAcc * 34.0));
+          return { on: true, mult: sag, justDropped: false };
+        }
+        return { on: true, mult: 0.78 + 0.08 * Math.sin(timeAcc * 19.0 + phaseOffset), justDropped: false };
+      };
+      const circA = calcCoupled(9.2, 0.4);
+      const circB = calcCoupled(11.4, 4.7);
+      const pNearHosp = (engine.player.z >= 32.0 && engine.player.z <= 57.0);
+      if (hospPower && pNearHosp && (circA.justDropped || circB.justDropped)) {
+        if (global.SoundEngine.playCircuitFlicker) global.SoundEngine.playCircuitFlicker(0.14);
+      }
+
       for (const hl of hospitalLights) {
-        const wv = Math.sin(timeAcc * 11.3 + hl.seed) * Math.sin(timeAcc * 29.7 + hl.seed * 2);
-        const drop = ((timeAcc + hl.seed) % 3.8) > 3.55;
-        const mult = drop ? 0.12 : (0.38 + 0.34 * (wv * 0.5 + 0.5));
-        hl.light.enabled = true;
-        hl.light.range = hl.baseRange * mult;
-        hl.bulb.emissive = 0.25 + 0.45 * mult;
+        if (hl.shards && !hl._shardsSyncDone) {
+          setTreeVisible(hl.shards, hl.broken);
+          hl._shardsSyncDone = true;
+        }
+        if (hl.broken || !hospPower || hl.circuit === 'dead') {
+          hl.light.enabled = false;
+          hl.light.range = 0;
+          hl.currentlyLit = false;
+          hl.bulb.emissive = hl.broken ? 0.0 : 0.01;
+          if (hl.bulb2) hl.bulb2.emissive = hl.broken ? 0.0 : 0.01;
+          continue;
+        }
+        let mult = 0.0;
+        let lit = true;
+        if (hl.circuit === 'steady') {
+          mult = 0.78 + 0.06 * Math.sin(timeAcc * 14.0 + hl.seed);
+        } else if (hl.circuit === 'coupled_a') {
+          lit = circA.on;
+          mult = circA.mult;
+        } else if (hl.circuit === 'coupled_b') {
+          lit = circB.on;
+          mult = circB.mult;
+        }
+        hl.currentlyLit = lit && mult > 0.14;
+        hl.light.enabled = hl.currentlyLit;
+        hl.light.range = hl.currentlyLit ? hl.baseRange * mult : 0;
+        const bEm = lit ? (0.22 + 0.52 * mult) : 0.02;
+        hl.bulb.emissive = bEm;
+        if (hl.bulb2) hl.bulb2.emissive = bEm;
       }
 
       // Eerie flickering sodium-vapor streetlight pole along the dirt road!
@@ -2300,12 +2662,18 @@
       streetLampLight.enabled = lampInt > 0.15;
       streetLampLight.range = 13.5 * lampInt;
 
-      // HGP rooftop aircraft warning beacon pulse & sliding glass doors animation
+      // HGP rooftop aircraft warning beacon pulse, sliding glass doors & 4-floor Emergency Exit doors animation
       hgpBeacon.emissive = (Math.sin(timeAcc * 2.8) > 0.1) ? 0.95 : 0.08;
       const targetSlide = hgpDoorsOpen ? 1.0 : 0.0;
       hgpDoorSlide += (targetSlide - hgpDoorSlide) * Math.min(1, clDt * 4.5);
       hgpDoorLeft.pos[0]  = -0.64 - hgpDoorSlide * 1.18;
       hgpDoorRight.pos[0] =  0.64 + hgpDoorSlide * 1.18;
+      for (let edi = 0; edi < emergencyDoors.length; edi++) {
+        const ed = emergencyDoors[edi];
+        const edTarget = ed.open ? 1.0 : 0.0;
+        ed.prog += (edTarget - ed.prog) * Math.min(1, clDt * 5.2);
+        ed.pivot.rot[1] = -ed.prog * 1.48;
+      }
 
       // Smooth 3D Iron Gate Leaves & Fluid Swinging Chains + Brass Padlock animation
       const gTarget = state.gateOpen ? 1.42 : 0.0;
@@ -2555,6 +2923,10 @@
 
         if (ms.attackCooldown > 0) ms.attackCooldown = Math.max(0, ms.attackCooldown - clDt);
         if (ms.lastSeenTimer > 0) ms.lastSeenTimer = Math.max(0, ms.lastSeenTimer - clDt);
+        if (ms.justUnparalyzedTimer > 0) ms.justUnparalyzedTimer = Math.max(0, ms.justUnparalyzedTimer - clDt);
+        if (ms.psychCooldown > 0) ms.psychCooldown = Math.max(0, ms.psychCooldown - clDt);
+        if (ms.smashCooldown > 0) ms.smashCooldown = Math.max(0, ms.smashCooldown - clDt);
+        if (ms.whisperTimer > 0) ms.whisperTimer = Math.max(0, ms.whisperTimer - clDt);
         if (ms.soundTimer > 0) {
           ms.soundTimer = Math.max(0, ms.soundTimer - clDt);
           if (ms.soundTimer <= 0) ms.soundTarget = null;
@@ -2568,7 +2940,7 @@
           if (global.SoundEngine.playMonsterSound) global.SoundEngine.playMonsterSound('notice');
           callbacks.onSubtitle && callbacks.onSubtitle(
             smelly
-              ? '👁🩸 A criatura sentiu seu cheiro de longe (>1 dia sem banho) e está vindo atrás de você!'
+              ? '👁🩸 A criatura sentiu seu cheiro de longe (>1 dia sem banho) e está espreitando no escuro...'
               : '👁🩸 A criatura no 4º andar percebeu você! Aponte a lanterna no rosto dela para paralisá-la!'
           );
         }
@@ -2578,10 +2950,10 @@
           ms.aiState = 'feed';
           applyVerticalPhysics(clDt);
           const mdx = mRoot.pos[0] - px, mdy = mRoot.pos[1] - py, mdz = mRoot.pos[2] - pz;
-          const farAway = (mdx * mdx + mdy * mdy + mdz * mdz) > 784.0;
-          if (farAway) {
+          const veryFar = (mdx * mdx + mdy * mdy + mdz * mdz) > 1600.0;
+          if (veryFar) {
             monsterSkinDt += clDt;
-            if (monsterSkinDt >= 0.16) {
+            if (monsterSkinDt >= 0.12) {
               state.hospitalMonster.update(monsterSkinDt, { mode: 'feed' });
               monsterSkinDt = 0;
             }
@@ -2590,6 +2962,7 @@
             state.hospitalMonster.update(clDt, { mode: 'feed' });
           }
         } else {
+          ms.chaseAge += clDt;
           // Check if player's flashlight beam hits head/upper torso WITHOUT being blocked by a wall or floor slab!
           let paralyzed = false;
           const eye = engine.getEyePos();
@@ -2613,6 +2986,9 @@
 
           if (paralyzed) {
             ms.mode = 'paralyzed';
+            ms.justUnparalyzedTimer = 2.6;
+            ms.psychTimer = 0;
+            ms.smashTimer = 0;
             applyVerticalPhysics(clDt);
             if (!ms.paralyzedSoundPlayed) {
               ms.paralyzedSoundPlayed = true;
@@ -2639,12 +3015,88 @@
               ms.ambushTimer = 0;
             }
 
-            // Smart AI State Machine (strictly bounded inside Hospital — never crosses Main Doors!)
+            // Light-Smashing Acquisition: break nearby lit corridor/room lights to advance under darkness!
+            if (ms.targetLight) {
+              if (ms.targetLight.broken || !ms.targetLight.currentlyLit || Math.abs(ms.targetLight.floor * FH - my) > 2.2) {
+                ms.targetLight = null;
+                ms.smashTimer = 0;
+              }
+            }
+            if (!ms.targetLight && ms.justUnparalyzedTimer <= 0 && ms.smashCooldown <= 0 && ms.psychTimer <= 0 && distPlayer3D > 2.2) {
+              const playerOnSameFloor = playerInsideHospital && Math.abs(py - my) < 1.8;
+              const maxLightSeek = playerOnSameFloor ? 9.5 : 3.2;
+              let bestLight = null, bestScore = 1e9;
+              for (let li = 0; li < hospitalLights.length; li++) {
+                const hl = hospitalLights[li];
+                if (hl.broken || !hl.currentlyLit) continue;
+                if (Math.abs(hl.floor * FH - my) > 1.8) continue;
+                const dMon = Math.hypot(hl.pos[0] - mx, hl.pos[2] - mz);
+                if (dMon > maxLightSeek) continue;
+                const dPl = Math.hypot(hl.pos[0] - px, hl.pos[2] - pz);
+                const score = dMon + dPl * 0.35;
+                if (score < bestScore) { bestScore = score; bestLight = hl; }
+              }
+              if (bestLight) ms.targetLight = bestLight;
+            }
+
+            // Smart Psychological Horror + Light-Smashing AI State Machine (never crosses Main Doors!)
             let finalGoal = null;
-            if (playerInsideHospital && (hasDirectLoS || closeHearing || smelly)) {
+            let forceStop = false;
+            if (ms.targetLight) {
+              ms.aiState = 'break_light';
+              const lPos = ms.targetLight.pos;
+              finalGoal = [lPos[0], Math.max(0, Math.min(3, Math.round(my / FH))) * FH, lPos[2]];
+              const dToLight = Math.hypot(lPos[0] - mx, lPos[2] - mz);
+              if (dToLight < 1.85) {
+                forceStop = true;
+                ms.smashTimer += clDt;
+                if (ms.smashTimer >= 0.42) {
+                  const hl = ms.targetLight;
+                  hl.broken = true;
+                  hl.currentlyLit = false;
+                  hl.light.enabled = false;
+                  hl.light.range = 0;
+                  hl.bulb.rot[2] = 0.26;
+                  hl.bulb.emissive = 0.0;
+                  if (hl.bulb2) { hl.bulb2.rot[2] = -0.32; hl.bulb2.emissive = 0.0; }
+                  if (hl.shards) setTreeVisible(hl.shards, true);
+                  ms.smashedCount++;
+                  ms.targetLight = null;
+                  ms.smashTimer = 0;
+                  ms.smashCooldown = 4.2;
+                  if (global.SoundEngine.playMonsterSound) global.SoundEngine.playMonsterSound('smash');
+                  if (playerInsideHospital && distPlayer3D < 26.0) {
+                    callbacks.onSubtitle && callbacks.onSubtitle('💡💥 A criatura estilhaçou a lâmpada acima dela para se esconder nas sombras!');
+                  }
+                }
+              }
+            } else if (playerInsideHospital && (hasDirectLoS || closeHearing || smelly)) {
               ms.aiState = 'hunt';
               const [cx, cz] = clampHospitalXZ(px, pz);
               finalGoal = [cx, Math.max(0, Math.min(3, Math.round(py / FH))) * FH, cz];
+
+              // Psychological horror peek/stare intimidation before lunging!
+              if (ms.psychTimer > 0) {
+                ms.psychTimer -= clDt;
+                if (distPlayer3D < 3.4) {
+                  ms.psychTimer = 0;
+                  ms.psychPhase = 'none';
+                } else {
+                  forceStop = true;
+                }
+              } else if (ms.psychCooldown <= 0 && ms.justUnparalyzedTimer <= 0 && ms.chaseAge > 1.3 &&
+                         hasDirectLoS && Math.abs(py - my) < 1.35 && distPlayer3D >= 5.2 && distPlayer3D <= 15.8) {
+                ms.psychPhase = (distPlayer3D > 9.5) ? 'peek' : 'stare';
+                ms.psychTimer = ms.psychPhase === 'peek' ? 1.25 : 1.45;
+                ms.psychCooldown = 16.0;
+                forceStop = true;
+                if (global.SoundEngine.playMonsterSound) global.SoundEngine.playMonsterSound('whisper');
+                callbacks.onSubtitle && callbacks.onSubtitle(
+                  ms.psychPhase === 'peek'
+                    ? '👁... A criatura inclinou a cabeça na sombra apenas observando cada movimento seu...'
+                    : '💀 Ela parou no escuro encarando você com os olhos vidrados antes de avançar!'
+                );
+              }
             } else if (!playerInsideHospital && ms.lastSeenTimer > 0 && pz >= 26.5 && pz < 33.42 && my < 1.8 && mz < 43.0) {
               // Player stepped outside main doors: stalk up to glass doors & watch them, NEVER crossing z < HOSP_MIN_Z!
               ms.aiState = 'guard_door';
@@ -2692,7 +3144,7 @@
             let inLight = false;
             for (let li = 0; li < engine.lights.length; li++) {
               const lt = engine.lights[li];
-              if (!lt.enabled || lt.range < 4.5) continue;
+              if (!lt.enabled || lt.range < 3.6) continue;
               const d2 = (lt.pos[0] - mx) ** 2 + (lt.pos[1] - (my + 1.2)) ** 2 + (lt.pos[2] - mz) ** 2;
               if (d2 < (lt.range * lt.range * 0.58)) {
                 inLight = true;
@@ -2700,8 +3152,22 @@
               }
             }
             const baseSpeed = ms.aiState === 'patrol' ? 2.15 : (inLight ? 1.60 : 4.45);
-            const speed = (ms.aiState === 'guard_door' && Math.hypot(mx - finalGoal[0], mz - finalGoal[2]) < 1.0) ? 0 : baseSpeed;
-            ms.mode = (ms.aiState === 'patrol' || inLight || speed === 0) ? 'stalk' : 'run';
+            const guardPaused = (ms.aiState === 'guard_door' && Math.hypot(mx - finalGoal[0], mz - finalGoal[2]) < 1.0);
+            const speed = (forceStop || guardPaused) ? 0 : baseSpeed;
+
+            if (ms.aiState === 'break_light' && forceStop) {
+              ms.mode = 'smash';
+            } else if (ms.psychTimer > 0 && forceStop) {
+              ms.mode = ms.psychPhase === 'peek' ? 'peek' : 'stare';
+            } else {
+              ms.mode = (ms.aiState === 'patrol' || inLight || speed === 0) ? 'stalk' : 'run';
+            }
+
+            // Creepy invisible whisper cues while stalking player in hospital shadows
+            if (playerInsideHospital && !inLight && ms.whisperTimer <= 0 && distPlayer3D < 15.0 && distPlayer3D > 2.5) {
+              ms.whisperTimer = 6.5 + (ms.smashedCount % 3) * 1.5;
+              if (global.SoundEngine.playMonsterSound) global.SoundEngine.playMonsterSound('whisper');
+            }
 
             const dx = waypoint[0] - mx, dz = waypoint[2] - mz;
             const dHoriz = Math.hypot(dx, dz);
@@ -2761,20 +3227,22 @@
               while (diffYaw > Math.PI) diffYaw -= Math.PI * 2;
               while (diffYaw < -Math.PI) diffYaw += Math.PI * 2;
               mRoot.rot[1] += diffYaw * Math.min(1, clDt * 9.0);
-            } else if (ms.aiState === 'guard_door') {
-              const desiredYaw = Math.atan2(px - mx, pz - mz);
+            } else if (ms.aiState === 'guard_door' || (ms.psychTimer > 0 && forceStop) || ms.aiState === 'break_light') {
+              const lookTargetX = (ms.aiState === 'break_light' && ms.targetLight) ? ms.targetLight.pos[0] : px;
+              const lookTargetZ = (ms.aiState === 'break_light' && ms.targetLight) ? ms.targetLight.pos[2] : pz;
+              const desiredYaw = Math.atan2(lookTargetX - mx, lookTargetZ - mz);
               let diffYaw = desiredYaw - mRoot.rot[1];
               while (diffYaw > Math.PI) diffYaw -= Math.PI * 2;
               while (diffYaw < -Math.PI) diffYaw += Math.PI * 2;
-              mRoot.rot[1] += diffYaw * Math.min(1, clDt * 5.0);
+              mRoot.rot[1] += diffYaw * Math.min(1, clDt * 7.0);
             }
 
             applyVerticalPhysics(clDt);
             state.hospitalMonster.update(clDt, { mode: ms.mode });
 
-            // Attack only if player is inside the hospital!
+            // Attack only if player is inside the hospital and not mid-psychological stare/light-smash!
             const dPlayer = Math.hypot(px - mRoot.pos[0], pz - mRoot.pos[2]);
-            if (playerInsideHospital && dPlayer < 1.15 && Math.abs(py - mRoot.pos[1]) < 1.4 && ms.attackCooldown <= 0) {
+            if (playerInsideHospital && !forceStop && dPlayer < 1.15 && Math.abs(py - mRoot.pos[1]) < 1.4 && ms.attackCooldown <= 0) {
               ms.attackCooldown = 2.6;
               if (global.SoundEngine.playMonsterSound) global.SoundEngine.playMonsterSound('bite');
               callbacks.onMonsterHit && callbacks.onMonsterHit();
@@ -2797,7 +3265,7 @@
       callbacks.onInventoryChanged && callbacks.onInventoryChanged();
     }
 
-    return { state, update, refuelGenerator: pourIntoGenerator, dropHeldCan, triggerSoundEvent };
+    return { state, update, getSupportY, refuelGenerator: pourIntoGenerator, dropHeldCan, triggerSoundEvent };
   }
 
   global.ExteriorBuilder = { buildCena2 };

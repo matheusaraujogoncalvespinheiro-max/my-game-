@@ -54,11 +54,23 @@
   const roomPillsEl = document.getElementById('room-pills');
 
   const modalOverlay = document.getElementById('modal-overlay');
+  const modalCard = document.getElementById('modal-card');
   const modalClose = document.getElementById('modal-close');
   const modalVisual = document.getElementById('modal-visual');
   const modalTitle = document.getElementById('modal-title');
   const modalDesc = document.getElementById('modal-desc');
   const modalChoices = document.getElementById('modal-choices');
+
+  const remoteHudBar = document.getElementById('remote-hud-bar');
+  const remoteHudLabel = document.getElementById('remote-hud-label');
+  const btnTvPrev = document.getElementById('btn-tv-prev');
+  const btnTvNext = document.getElementById('btn-tv-next');
+  const btnTvPower = document.getElementById('btn-tv-power');
+  const showerHudBar = document.getElementById('shower-hud-bar');
+  const showerHudLabel = document.getElementById('shower-hud-label');
+  const btnScrubArms = document.getElementById('btn-scrub-arms');
+  const btnScrubHead = document.getElementById('btn-scrub-head');
+  const btnExitTub = document.getElementById('btn-exit-tub');
 
   let engine;
   try {
@@ -293,7 +305,14 @@
     modalOverlay.classList.remove('hidden');
   }
 
+  let activeWin7Cleanup = null;
+
   function closeModal() {
+    if (activeWin7Cleanup) {
+      activeWin7Cleanup();
+      activeWin7Cleanup = null;
+    }
+    if (modalCard) modalCard.classList.remove('win7-mode');
     modalOverlay.classList.add('hidden');
     modalOverlay.classList.remove('fullscreen-view');
   }
@@ -324,11 +343,38 @@
     onToggleDayNight: () => toggleDayNight(true),
     onSleep: (spot) => handlePlayerSleep(spot),
     onTakeShower: () => {
-      vitals.daysWithoutShower = 0;
-      vitals.unwashedSeconds = 0;
-      vitals.showeredToday = true;
+      updateShowerHud();
+    },
+    onBreakerChange: () => {
+      applyTVChannel();
+      updateRemoteHud();
+      updateShowerHud();
+    },
+    onRemotePickup: () => {
+      updateRemoteHud();
+      showSubtitle('📺 Controle Remoto na mão! Use [Q] Canal Anterior | [X] Próximo Canal | [G] Ligar/Desligar TV | [V] Guardar/Sacar.');
+    },
+    onRemoteDrop: () => {
+      updateRemoteHud();
+      showSubtitle('📺 Você colocou o Controle Remoto de volta em cima da mesa.');
+    },
+    onPutPotinhoOnPlate: () => {
+      if (inventory.potinhos <= 0) {
+        Sound.playLockedRattle();
+        showSubtitle('🥣 Você precisa ter pelo menos 1 Potinho na mochila! Pegue na geladeira.');
+        return false;
+      }
+      inventory.potinhos--;
+      updateVitalsAndInventoryUI();
+      return true;
+    },
+    onEatHotMeal: () => {
+      vitals.health = Math.min(vitals.maxHealth, vitals.health + 2);
+      vitals.hunger = Math.min(vitals.maxHunger, vitals.hunger + 55);
+      vitals.starveTimer = 0;
       updateVitalsAndInventoryUI();
     },
+    onPCInteract: () => openPCModal(),
     onNoise: (x, y, z, r) => {
       if (exterior && exterior.triggerSoundEvent) exterior.triggerSoundEvent(x, y, z, r);
     },
@@ -382,8 +428,19 @@
     },
     onPeephole: () => enterPeephole3D(),
     onWindowPeek: (cfg) => openWindowPeekModal(cfg),
-    onTVInteract: () => openTVModal(),
-    onRemoteInteract: () => openRemoteModal(),
+    onTVInteract: () => {
+      if (!house.state.hasRemoteInHand) {
+        showSubtitle('📺 Pegue o Controle Remoto na mesa de centro da sala para trocar de canal!');
+        return;
+      }
+      stepTVChannel(1);
+    },
+    onRemoteInteract: () => {
+      if (!house.state.hasRemoteInHand) {
+        house.state.hasRemoteInHand = true;
+      }
+      updateRemoteHud();
+    },
     onMirror: () => openMirrorModal(),
     onPhone: () => openPhoneModal()
   });
@@ -687,129 +744,531 @@
     }
   ];
 
+  function updateRemoteHud() {
+    if (!remoteHudBar || !house || !house.state) return;
+    if (!house.state.hasRemoteInHand) {
+      remoteHudBar.classList.add('hidden');
+      return;
+    }
+    remoteHudBar.classList.remove('hidden');
+    const ch = TV_CHANNELS[house.state.tvChannel % TV_CHANNELS.length];
+    const powered = house.state.powerOn && house.state.breakers.appliances;
+    if (!powered) {
+      remoteHudLabel.textContent = '📺 TV SEM ENERGIA (Verifique Gerador / Disjuntor Eletro)';
+    } else if (!house.state.tvOn) {
+      remoteHudLabel.textContent = '📺 TV DESLIGADA — Pressione [G] para ligar (0.5W)';
+    } else if (ch.camIdx >= 0 && !house.state.breakers.cameras) {
+      remoteHudLabel.textContent = `📺 ${ch.tag} (DISJUNTOR CÂMERAS OFF!)`;
+    } else {
+      remoteHudLabel.textContent = `📺 ${ch.tag} (0.5W)`;
+    }
+  }
+
   function applyTVChannel() {
     if (!house || !house.state) return;
     const ch = TV_CHANNELS[house.state.tvChannel % TV_CHANNELS.length];
     const cams = (exterior && exterior.state && exterior.state.cameras) ? exterior.state.cameras : [];
-    const poweredOn = house.state.powerOn && house.state.tvOn;
+    const poweredOn = house.state.powerOn && house.state.breakers.appliances && house.state.tvOn;
     if (!poweredOn) {
       if (engine.setCCTVCam) engine.setCCTVCam(null);
       if (engine.setCCTVEnabled) engine.setCCTVEnabled(false);
+      house.state.tvScreen.visible = true;
       house.state.tvScreen.tex = 'tvOff';
       house.state.tvScreen.emissive = 0.0;
+      if (house.state.tvScreenFbo) house.state.tvScreenFbo.visible = false;
       house.state.tvLight.enabled = false;
+      updateRemoteHud();
       return;
     }
-    if (ch.camIdx >= 0 && cams[ch.camIdx] && engine.setCCTVCam) {
+    if (ch.camIdx >= 0 && cams[ch.camIdx] && engine.setCCTVCam && house.state.breakers.cameras) {
       engine.setCCTVCam(cams[ch.camIdx]);
       if (engine.setCCTVEnabled) engine.setCCTVEnabled(true);
-      house.state.tvScreen.tex = 'tvLiveFeed';
-      house.state.tvScreen.emissive = 0.85;
+      house.state.tvScreen.visible = false;
+      if (house.state.tvScreenFbo) house.state.tvScreenFbo.visible = true;
+      house.state.tvLight.enabled = true;
+    } else if (ch.camIdx >= 0 && !house.state.breakers.cameras) {
+      if (engine.setCCTVCam) engine.setCCTVCam(null);
+      if (engine.setCCTVEnabled) engine.setCCTVEnabled(false);
+      if (house.state.tvScreenFbo) house.state.tvScreenFbo.visible = false;
+      house.state.tvScreen.visible = true;
+      house.state.tvScreen.tex = 'tvOff';
+      house.state.tvScreen.emissive = 0.18;
       house.state.tvLight.enabled = true;
     } else {
       if (engine.setCCTVCam) engine.setCCTVCam(null);
       if (engine.setCCTVEnabled) engine.setCCTVEnabled(false);
+      if (house.state.tvScreenFbo) house.state.tvScreenFbo.visible = false;
+      house.state.tvScreen.visible = true;
       house.state.tvScreen.tex = 'tvAlert';
       house.state.tvScreen.emissive = 0.72;
       house.state.tvLight.enabled = true;
     }
+    updateRemoteHud();
   }
   applyTVChannel();
 
-  function openRemoteModal() {
-    const ch = TV_CHANNELS[house.state.tvChannel % TV_CHANNELS.length];
-    const powered = house.state.powerOn;
-    const statusLine = !powered
-      ? '⚡ SEM ENERGIA: Abasteça o motor atrás da casa para ligar a TV e as câmeras.'
-      : (house.state.tvOn ? `${ch.tag} — Visível ao vivo na TV da sala (0.5W)` : 'TV desligada pelo controle (0.0W).');
-
-    const choices = [
-      {
-        label: house.state.tvOn ? '⏻ DESLIGAR TV [POWER]' : '⏻ LIGAR TV [POWER]',
-        onClick: () => {
-          if (!house.state.powerOn) {
-            Sound.playLockedRattle();
-            showSubtitle('⚡ Sem energia na casa! Abasteça o motor atrás da casa primeiro.');
-            return;
-          }
-          house.state.tvOn = !house.state.tvOn;
-          Sound.playSwitchClick();
-          applyTVChannel();
-          openRemoteModal();
-        }
-      },
-      {
-        label: '◀ CANAL ANTERIOR [CH-]',
-        onClick: () => {
-          if (!house.state.powerOn) return;
-          house.state.tvOn = true;
-          house.state.tvChannel = (house.state.tvChannel - 1 + TV_CHANNELS.length) % TV_CHANNELS.length;
-          Sound.playSwitchClick();
-          applyTVChannel();
-          openRemoteModal();
-        }
-      },
-      {
-        label: 'PRÓXIMO CANAL [CH+] ▶',
-        onClick: () => {
-          if (!house.state.powerOn) return;
-          house.state.tvOn = true;
-          house.state.tvChannel = (house.state.tvChannel + 1) % TV_CHANNELS.length;
-          Sound.playSwitchClick();
-          applyTVChannel();
-          openRemoteModal();
-        }
-      }
-    ];
-    TV_CHANNELS.forEach((entry, idx) => {
-      choices.push({
-        label: (house.state.tvOn && house.state.tvChannel === idx ? '▶ ' : '') + entry.tag.replace(' (AO VIVO)', ''),
-        onClick: () => {
-          if (!house.state.powerOn) return;
-          house.state.tvOn = true;
-          house.state.tvChannel = idx;
-          Sound.playSwitchClick();
-          applyTVChannel();
-          openRemoteModal();
-        }
-      });
-    });
-    choices.push({ label: 'Soltar Controle [ESC]', onClick: closeModal });
-
-    openModal({
-      title: 'CONTROLE REMOTO DA TV (CÂMERAS & CANAIS)',
-      desc: statusLine,
-      visualHTML: `<div class="tv-screen-sim"><div class="tv-channel-tag">${house.state.tvOn && powered ? ch.tag : 'TV DESLIGADA'}</div><div class="glow-text">${house.state.tvOn && powered ? ch.text : 'Pressione [POWER] ou escolha uma Câmera para assistir ao vivo na tela da TV 3D.'}</div></div>`,
-      choices
-    });
+  function stepTVChannel(dir) {
+    if (!house.state.hasRemoteInHand) return;
+    if (!house.state.powerOn || !house.state.breakers.appliances) {
+      Sound.playLockedRattle();
+      showSubtitle('⚡ TV sem energia! Verifique o gerador e o disjuntor de Eletrodomésticos.');
+      updateRemoteHud();
+      return;
+    }
+    house.state.tvOn = true;
+    house.state.tvChannel = (house.state.tvChannel + dir + TV_CHANNELS.length) % TV_CHANNELS.length;
+    Sound.playSwitchClick();
+    applyTVChannel();
+    const ch = TV_CHANNELS[house.state.tvChannel];
+    showSubtitle(`📺 Canal alterado: ${ch.tag}`);
   }
 
-  function openTVModal() {
-    const ch = TV_CHANNELS[house.state.tvChannel % TV_CHANNELS.length];
-    openModal({
-      title: 'TELEVISÃO DA SALA (USE O CONTROLE NA MESA P/ CÂMERAS)',
-      desc: (house.state.powerOn && house.state.tvOn) ? ch.text : 'A TV está desligada.',
-      visualHTML: (house.state.powerOn && house.state.tvOn)
-        ? `<div class="tv-screen-sim"><div class="tv-channel-tag">${ch.tag}</div><div class="glow-text">${ch.text.replace(/\n/g, '<br>')}</div></div>`
-        : `<div class="tv-screen-sim"><div class="glow-text-soft">[ TELA DESLIGADA ]</div></div>`,
-      choices: [
-        {
-          label: '🎮 Pegar Controle Remoto (Trocar Câmeras / Canais)',
-          onClick: () => openRemoteModal()
-        },
-        {
-          label: house.state.tvOn ? '⏻ Desligar TV' : '⏻ Ligar TV',
-          onClick: () => {
-            if (!house.state.powerOn) return;
-            house.state.tvOn = !house.state.tvOn;
-            Sound.playSwitchClick();
-            applyTVChannel();
-            openTVModal();
+  function toggleTVPower() {
+    if (!house.state.hasRemoteInHand) return;
+    if (!house.state.powerOn || !house.state.breakers.appliances) {
+      Sound.playLockedRattle();
+      showSubtitle('⚡ TV sem energia! Verifique o gerador e o disjuntor de Eletrodomésticos.');
+      updateRemoteHud();
+      return;
+    }
+    house.state.tvOn = !house.state.tvOn;
+    Sound.playSwitchClick();
+    applyTVChannel();
+    showSubtitle(house.state.tvOn ? '📺 TV ligada (0.5W).' : '📺 TV desligada.');
+  }
+
+  function updateShowerHud() {
+    if (!showerHudBar || !house || !house.state) return;
+    if (!house.state.inBathtub) {
+      showerHudBar.classList.add('hidden');
+      return;
+    }
+    showerHudBar.classList.remove('hidden');
+    const armsOk = house.state.showerWashArms >= 1;
+    const headOk = house.state.showerWashHead >= 1;
+    if (btnScrubArms) btnScrubArms.textContent = armsOk ? '✅ Braços Limpos [K]' : '🧴 Esfregar Braços [K]';
+    if (btnScrubHead) btnScrubHead.textContent = headOk ? '✅ Cabeça Limpa [L]' : '🫧 Limpar Cabeça [L]';
+    if (!house.state.showerOn) {
+      showerHudLabel.textContent = '🛁 NA BANHEIRA — Clique na ducha/registro para ligar (0.8W)';
+    } else if (armsOk && headOk) {
+      showerHudLabel.textContent = '✨ BANHO COMPLETO! (0.8W consumindo enquanto ligado)';
+    } else {
+      showerHudLabel.textContent = '🚿 CHUVEIRO LIGADO (0.8W) — Esfregue os braços e limpe a cabeça!';
+    }
+  }
+
+  let bathScrubTimer = 0;
+
+  function scrubShowerPart(part) {
+    if (!house.state.inBathtub) return;
+    if (!house.state.showerOn) {
+      Sound.playLockedRattle();
+      showSubtitle('🚿 Ligue o chuveiro primeiro (clique no registro da banheira) para se ensaboar!');
+      return;
+    }
+    Sound.playCurtainSwish();
+    bathScrubTimer = 2.2;
+    engine.player.bathAnimActive = true;
+    engine.player.bathAnimMode = part === 'head' ? 'head' : 'arms';
+    engine.player.pitch = clamp(engine.player.pitch + (part === 'head' ? 0.14 : -0.14), -1.1, 1.1);
+    if (part === 'arms') {
+      house.state.showerWashArms = 1;
+      showSubtitle('🧴 Você esfregou bem os braços sob a água quente!');
+    } else {
+      house.state.showerWashHead = 1;
+      showSubtitle('🫧 Você lavou e enxaguou a cabeça!');
+    }
+    if (house.state.showerWashArms >= 1 && house.state.showerWashHead >= 1) {
+      vitals.daysWithoutShower = 0;
+      vitals.unwashedSeconds = 0;
+      vitals.showeredToday = true;
+      updateVitalsAndInventoryUI();
+      showSubtitle('✨ Banho completo! Braços e cabeça limpos — seu odor sumiu totalmente.');
+    }
+    updateShowerHud();
+  }
+
+  if (btnTvPrev) btnTvPrev.addEventListener('click', () => { Sound.unlock(); stepTVChannel(-1); });
+  if (btnTvNext) btnTvNext.addEventListener('click', () => { Sound.unlock(); stepTVChannel(1); });
+  if (btnTvPower) btnTvPower.addEventListener('click', () => { Sound.unlock(); toggleTVPower(); });
+  if (btnScrubArms) btnScrubArms.addEventListener('click', () => { Sound.unlock(); scrubShowerPart('arms'); });
+  if (btnScrubHead) btnScrubHead.addEventListener('click', () => { Sound.unlock(); scrubShowerPart('head'); });
+  if (btnExitTub) btnExitTub.addEventListener('click', () => {
+    Sound.unlock();
+    house.exitBathtub();
+    updateShowerHud();
+    showSubtitle('🛁 Você saiu da banheira.');
+  });
+
+  // =========================================================================
+  // INTERACTIVE WINDOWS 7 DESKTOP (CHROME OFFLINE, CAMPO MINADO, SNAKE, SHUTDOWN)
+  // =========================================================================
+  function openPCModal() {
+    if (!house.state.pcOn || !house.state.powerOn || !house.state.breakers.appliances) {
+      Sound.playLockedRattle();
+      showSubtitle('🖥 O PC está desligado. Clique no botão da CPU ao lado para ligar!');
+      return;
+    }
+    if (document.pointerLockElement === canvas) document.exitPointerLock();
+    if (activeWin7Cleanup) { activeWin7Cleanup(); activeWin7Cleanup = null; }
+    if (modalCard) modalCard.classList.add('win7-mode');
+    modalOverlay.classList.remove('fullscreen-view');
+    modalTitle.textContent = '';
+    modalDesc.textContent = '';
+    modalChoices.innerHTML = '';
+
+    let activeApp = null; // 'computer' | 'chrome' | 'mines' | 'snake' | 'notepad'
+    let isMaximized = false;
+    let startMenuOpen = false;
+    let gameLoopId = null;
+    let clockIntervalId = null;
+    let keyListener = null;
+
+    const cleanupApps = () => {
+      if (gameLoopId) { clearInterval(gameLoopId); cancelAnimationFrame(gameLoopId); gameLoopId = null; }
+      if (clockIntervalId) { clearInterval(clockIntervalId); clockIntervalId = null; }
+      if (keyListener) { window.removeEventListener('keydown', keyListener); keyListener = null; }
+    };
+    activeWin7Cleanup = cleanupApps;
+
+    const WIN_FLAG_SVG = `<svg viewBox="0 0 24 24" width="20" height="20"><path fill="#f25022" d="M2 4c3-1 6-1 9 1v7c-3-2-6-2-9-1V4z"/><path fill="#7fba00" d="M13 5c3 1 6 1 9 0v7c-3 1-6 1-9 0V5z"/><path fill="#00a4ef" d="M2 13c3-1 6-1 9 1v7c-3-2-6-2-9-1v-7z"/><path fill="#ffb900" d="M13 14c3 1 6 1 9 0v7c-3 1-6 1-9 0v-7z"/></svg>`;
+
+    const updateWin7Clock = () => {
+      const d = new Date();
+      const hh = String(d.getHours()).padStart(2, '0');
+      const mm = String(d.getMinutes()).padStart(2, '0');
+      const trayClk = document.getElementById('win7-tray-clock');
+      if (trayClk) trayClk.innerHTML = `<div>${hh}:${mm}</div><div style="font-size:9px;opacity:0.85">${d.toLocaleDateString('pt-BR')}</div>`;
+      const gad = document.getElementById('win7-gadget-time');
+      if (gad) gad.textContent = `${hh}:${mm}:${String(d.getSeconds()).padStart(2, '0')}`;
+    };
+
+    const APP_TITLES = {
+      computer: '💻 Computador (Propriedades do Sistema)',
+      chrome:   '🌐 Google Chrome — Sem conexão',
+      mines:    '💣 Campo Minado',
+      snake:    '🐍 Snake Clássico',
+      notepad:  '📝 Bloco de Notas — relatorio_hgp.txt'
+    };
+
+    const renderDesktop = () => {
+      cleanupApps();
+      modalVisual.style.display = 'block';
+      modalVisual.innerHTML = `
+        <div class="win7-desktop">
+          <div class="win7-pixel-overlay"></div>
+          <svg class="win7-wallpaper-flag" shape-rendering="crispEdges" viewBox="0 0 24 24">
+            <path fill="#f25022" d="M2 4c3-1 6-1 9 1v7c-3-2-6-2-9-1V4z"/>
+            <path fill="#7fba00" d="M13 5c3 1 6 1 9 0v7c-3 1-6 1-9 0V5z"/>
+            <path fill="#00a4ef" d="M2 13c3-1 6-1 9 1v7c-3-2-6-2-9-1v-7z"/>
+            <path fill="#ffb900" d="M13 14c3 1 6 1 9 0v7c-3 1-6 1-9 0v-7z"/>
+          </svg>
+          <div class="win7-clock-gadget">
+            <div style="font-size:10px;opacity:0.8;letter-spacing:0.5px">RELÓGIO</div>
+            <div id="win7-gadget-time" style="font-size:16px;font-weight:700;margin-top:2px">--:--:--</div>
+          </div>
+          <div class="win7-build-watermark">Windows 7 Professional<br>Compilação 7601 • 1.5W</div>
+          <div class="win7-stage">
+            <div class="win7-icons">
+              <button class="win7-icon" data-app="computer"><span class="win7-icon-glyph">💻</span><span>Computador</span></button>
+              <button class="win7-icon" data-app="chrome"><span class="win7-icon-glyph">🌐</span><span>Google Chrome</span></button>
+              <button class="win7-icon" data-app="mines"><span class="win7-icon-glyph">💣</span><span>Campo Minado</span></button>
+              <button class="win7-icon" data-app="snake"><span class="win7-icon-glyph">🐍</span><span>Snake Clássico</span></button>
+              <button class="win7-icon" data-app="notepad"><span class="win7-icon-glyph">📝</span><span>relatorio_hgp.txt</span></button>
+            </div>
+            <div id="win7-app-host"></div>
+          </div>
+          <div id="win7-start-menu" class="win7-start-menu ${startMenuOpen ? '' : 'hidden'}">
+            <div class="win7-sm-left">
+              <div id="win7-sm-prog-list" style="display:flex;flex-direction:column;gap:2px">
+                <button class="win7-sm-prog" data-app="chrome">🌐 Google Chrome</button>
+                <button class="win7-sm-prog" data-app="mines">💣 Campo Minado</button>
+                <button class="win7-sm-prog" data-app="snake">🐍 Snake Clássico</button>
+                <button class="win7-sm-prog" data-app="notepad">📝 Bloco de Notas</button>
+                <button class="win7-sm-prog" data-app="computer">💻 Sistema / Meu Computador</button>
+              </div>
+              <input id="win7-sm-search" class="win7-sm-search" type="text" placeholder="Pesquisar programas e arquivos">
+            </div>
+            <div class="win7-sm-right">
+              <div style="display:flex;flex-direction:column;gap:3px">
+                <div style="font-weight:700;font-size:13px;padding:4px 8px;border-bottom:1px solid rgba(255,255,255,0.2)">👤 Lucas</div>
+                <button class="win7-sm-place" data-app="notepad">Documentos</button>
+                <button class="win7-sm-place" data-app="computer">Computador</button>
+                <button class="win7-sm-place" data-app="computer">Painel de Controle</button>
+                <button class="win7-sm-place" data-app="chrome">Rede (Desconectado)</button>
+              </div>
+              <button class="win7-shutdown-btn" id="win7-btn-shutdown">⏻ Desligar</button>
+            </div>
+          </div>
+          <div class="win7-taskbar">
+            <div class="win7-tb-left">
+              <button id="win7-start-orb" class="win7-start-orb" title="Iniciar">${WIN_FLAG_SVG}</button>
+              <button class="win7-tb-app" data-app="chrome">🌐</button>
+              <button class="win7-tb-app" data-app="mines">💣</button>
+              ${activeApp ? `<button class="win7-tb-app" style="background:rgba(195,232,255,0.42)">${APP_TITLES[activeApp]}</button>` : ''}
+            </div>
+            <div class="win7-tb-tray">
+              <span title="Sem conexão com a rede">🖥️❌</span>
+              <span title="Alto-falantes: 85%">🔊</span>
+              <div id="win7-tray-clock" style="text-align:center;line-height:1.15"></div>
+              <div id="win7-show-desktop" class="win7-show-desktop" title="Mostrar área de trabalho"></div>
+            </div>
+          </div>
+        </div>
+      `;
+
+      updateWin7Clock();
+      clockIntervalId = setInterval(updateWin7Clock, 1000);
+
+      modalVisual.querySelectorAll('[data-app]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          activeApp = btn.getAttribute('data-app');
+          startMenuOpen = false;
+          renderDesktop();
+        });
+      });
+
+      const smSearch = document.getElementById('win7-sm-search');
+      if (smSearch) {
+        smSearch.addEventListener('input', () => {
+          const q = smSearch.value.trim().toLowerCase();
+          document.querySelectorAll('#win7-sm-prog-list .win7-sm-prog').forEach((b) => {
+            b.style.display = (!q || b.textContent.toLowerCase().includes(q)) ? 'block' : 'none';
+          });
+        });
+      }
+
+      const showDesk = document.getElementById('win7-show-desktop');
+      if (showDesk) showDesk.addEventListener('click', () => { activeApp = null; startMenuOpen = false; renderDesktop(); });
+
+      const orbBtn = document.getElementById('win7-start-orb');
+      if (orbBtn) {
+        orbBtn.addEventListener('click', () => {
+          startMenuOpen = !startMenuOpen;
+          document.getElementById('win7-start-menu').classList.toggle('hidden', !startMenuOpen);
+        });
+      }
+      const sdBtn = document.getElementById('win7-btn-shutdown');
+      if (sdBtn) {
+        sdBtn.addEventListener('click', () => {
+          house.togglePC(false);
+          closeModal();
+        });
+      }
+
+      const host = document.getElementById('win7-app-host');
+      if (!activeApp || !host) return;
+
+      const wrapWindow = (title, bodyHTML) => {
+        host.innerHTML = `
+          <div class="win7-window ${isMaximized ? 'maximized' : ''}">
+            <div class="win7-titlebar">
+              <span>${title}</span>
+              <div class="win7-cap-btns">
+                <button class="win7-cap-btn" data-cap="min" title="Minimizar">—</button>
+                <button class="win7-cap-btn" data-cap="max" title="Maximizar / Restaurar">□</button>
+                <button class="win7-win-close" title="Fechar">✕</button>
+              </div>
+            </div>
+            <div class="win7-win-body">${bodyHTML}</div>
+          </div>
+        `;
+        host.querySelector('.win7-win-close').addEventListener('click', () => { activeApp = null; renderDesktop(); });
+        host.querySelector('[data-cap="min"]').addEventListener('click', () => { activeApp = null; renderDesktop(); });
+        host.querySelector('[data-cap="max"]').addEventListener('click', () => { isMaximized = !isMaximized; renderDesktop(); });
+      };
+
+      if (activeApp === 'chrome') {
+        wrapWindow('Google Chrome', `
+          <div style="margin:-10px -14px 10px">
+            <div class="win7-chrome-tabs"><div class="win7-chrome-tab">Sem conexão com a Internet ✕</div></div>
+            <div class="win7-chrome-bar">
+              <span>◀ ▶ ↻</span>
+              <div class="win7-chrome-url">https://www.google.com/search?q=hospital+geral+hgp</div>
+            </div>
+          </div>
+          <div class="win7-offline-box">
+            <h3>Sem conexão com a Internet</h3>
+            <p>Não há rede disponível — <b>ERR_INTERNET_DISCONNECTED</b>. Verifique o cabo Ethernet ou o roteador.<br>Pressione [Espaço] ou clique abaixo para jogar Dino Offline:</p>
+            <canvas id="win7-dino-canvas" width="520" height="155" style="background:#fff;border:1px solid #cbd5e1;border-radius:4px"></canvas>
+          </div>
+        `);
+        const dCv = document.getElementById('win7-dino-canvas');
+        const dCtx = dCv.getContext('2d');
+        let dinoY = 115, dinoVy = 0, cactusX = 520, score = 0, dead = false;
+        const jump = () => {
+          if (dead) { dinoY = 115; dinoVy = 0; cactusX = 520; score = 0; dead = false; }
+          else if (dinoY >= 114) dinoVy = -8.6;
+        };
+        dCv.addEventListener('click', jump);
+        keyListener = (ev) => { if (ev.code === 'Space' || ev.key === 'ArrowUp') { ev.preventDefault(); jump(); } };
+        window.addEventListener('keydown', keyListener);
+        gameLoopId = setInterval(() => {
+          if (!dead) {
+            dinoVy += 0.45;
+            dinoY = Math.min(115, dinoY + dinoVy);
+            cactusX -= 5.2;
+            if (cactusX < -16) { cactusX = 520 + Math.random() * 140; score++; }
+            if (cactusX < 74 && cactusX + 14 > 50 && dinoY + 26 > 111) dead = true;
           }
-        },
-        { label: 'Fechar', onClick: closeModal }
-      ]
-    });
+          dCtx.fillStyle = '#fff';
+          dCtx.fillRect(0, 0, 520, 155);
+          dCtx.strokeStyle = '#535353';
+          dCtx.beginPath(); dCtx.moveTo(0, 141); dCtx.lineTo(520, 141); dCtx.stroke();
+          dCtx.fillStyle = '#535353';
+          dCtx.fillRect(50, dinoY, 22, 26);
+          dCtx.fillRect(cactusX, 113, 14, 28);
+          dCtx.font = 'bold 13px monospace';
+          dCtx.fillText(`HI ${String(score).padStart(4, '0')}`, 430, 22);
+          if (dead) dCtx.fillText('FIM DE JOGO — Clique ou [Espaço] p/ reiniciar', 110, 78);
+        }, 24);
+      } else if (activeApp === 'mines') {
+        const SIZE = 8, MINES = 9;
+        const board = Array.from({ length: SIZE * SIZE }, () => ({ mine: false, rev: false, flag: false, n: 0 }));
+        let placed = 0;
+        while (placed < MINES) {
+          const i = Math.floor(Math.random() * board.length);
+          if (!board[i].mine) { board[i].mine = true; placed++; }
+        }
+        for (let r = 0; r < SIZE; r++) {
+          for (let c = 0; c < SIZE; c++) {
+            if (board[r * SIZE + c].mine) continue;
+            let cnt = 0;
+            for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
+              const nr = r + dr, nc = c + dc;
+              if (nr >= 0 && nr < SIZE && nc >= 0 && nc < SIZE && board[nr * SIZE + nc].mine) cnt++;
+            }
+            board[r * SIZE + c].n = cnt;
+          }
+        }
+        let mineOver = false;
+        wrapWindow('💣 Campo Minado — Windows 7 Games', `
+          <div style="text-align:center">
+            <div id="mines-status" style="font-weight:700;font-size:13px">Minas: 9 • Clique p/ abrir • Botão direito p/ bandeira 🚩</div>
+            <div id="mines-grid" class="win7-mines-grid"></div>
+            <button id="mines-reset" class="win7-cap-btn" style="padding:5px 12px;margin-top:6px">🔄 Novo Jogo</button>
+          </div>
+        `);
+        host.querySelector('#mines-reset').addEventListener('click', () => renderDesktop());
+        const gridEl = document.getElementById('mines-grid');
+        const stEl = document.getElementById('mines-status');
+        const reveal = (idx) => {
+          const cell = board[idx];
+          if (mineOver || cell.rev || cell.flag) return;
+          cell.rev = true;
+          if (cell.mine) {
+            mineOver = true;
+            board.forEach((b) => { if (b.mine) b.rev = true; });
+            stEl.textContent = '💥 BOOM! Você acertou uma mina.';
+          } else if (cell.n === 0) {
+            const r = Math.floor(idx / SIZE), c = idx % SIZE;
+            for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
+              const nr = r + dr, nc = c + dc;
+              if (nr >= 0 && nr < SIZE && nc >= 0 && nc < SIZE) reveal(nr * SIZE + nc);
+            }
+          }
+          if (!mineOver && board.every((b) => b.mine || b.rev)) {
+            mineOver = true;
+            stEl.textContent = '🏆 VITÓRIA! Campo minado limpo!';
+          }
+          drawGrid();
+        };
+        const drawGrid = () => {
+          gridEl.innerHTML = '';
+          board.forEach((cell, idx) => {
+            const btn = document.createElement('button');
+            btn.className = 'win7-mine-cell' + (cell.rev ? ' revealed' : '');
+            btn.textContent = cell.rev ? (cell.mine ? '💣' : (cell.n > 0 ? cell.n : '')) : (cell.flag ? '🚩' : '');
+            btn.addEventListener('click', () => reveal(idx));
+            btn.addEventListener('contextmenu', (e) => {
+              e.preventDefault();
+              if (!mineOver && !cell.rev) { cell.flag = !cell.flag; drawGrid(); }
+            });
+            gridEl.appendChild(btn);
+          });
+        };
+        drawGrid();
+      } else if (activeApp === 'snake') {
+        wrapWindow('🐍 Snake Clássico (Setas / WASD)', `
+          <div style="text-align:center">
+            <div id="snake-score" style="font-weight:700;margin-bottom:6px">Pontos: 0</div>
+            <canvas id="win7-snake-canvas" width="280" height="280" style="background:#0c1c14;border:2px solid #2b4c3d"></canvas>
+          </div>
+        `);
+        const sCv = document.getElementById('win7-snake-canvas');
+        const sCtx = sCv.getContext('2d');
+        const G = 14, CELL = 20;
+        let snake = [[7, 7], [6, 7], [5, 7]], dir = [1, 0], food = [10, 7], pts = 0, alive = true;
+        keyListener = (ev) => {
+          const k = ev.key.toLowerCase();
+          if ((k === 'arrowup' || k === 'w') && dir[1] !== 1) dir = [0, -1];
+          else if ((k === 'arrowdown' || k === 's') && dir[1] !== -1) dir = [0, 1];
+          else if ((k === 'arrowleft' || k === 'a') && dir[0] !== 1) dir = [-1, 0];
+          else if ((k === 'arrowright' || k === 'd') && dir[0] !== -1) dir = [1, 0];
+        };
+        window.addEventListener('keydown', keyListener);
+        gameLoopId = setInterval(() => {
+          if (alive) {
+            const nx = (snake[0][0] + dir[0] + G) % G;
+            const ny = (snake[0][1] + dir[1] + G) % G;
+            if (snake.some((s) => s[0] === nx && s[1] === ny)) {
+              alive = false;
+              document.getElementById('snake-score').textContent = `💥 Game Over! Pontos: ${pts}`;
+            } else {
+              snake.unshift([nx, ny]);
+              if (nx === food[0] && ny === food[1]) {
+                pts += 10;
+                document.getElementById('snake-score').textContent = `Pontos: ${pts}`;
+                food = [Math.floor(Math.random() * G), Math.floor(Math.random() * G)];
+              } else {
+                snake.pop();
+              }
+            }
+          }
+          sCtx.fillStyle = '#0c1c14';
+          sCtx.fillRect(0, 0, 280, 280);
+          sCtx.fillStyle = '#ff5c5c';
+          sCtx.fillRect(food[0] * CELL + 2, food[1] * CELL + 2, CELL - 4, CELL - 4);
+          sCtx.fillStyle = '#4be88d';
+          snake.forEach((s) => sCtx.fillRect(s[0] * CELL + 1, s[1] * CELL + 1, CELL - 2, CELL - 2));
+        }, 145);
+      } else if (activeApp === 'notepad') {
+        wrapWindow('📝 relatorio_hgp.txt — Bloco de Notas', `
+          <pre style="margin:0;font-family:Consolas,monospace;font-size:12px;line-height:1.5;white-space:pre-wrap;color:#111">
+MEMORANDO INTERNO — HOSPITAL GERAL DE URGÊNCIA (HGP)
+Data do último backup: 14/11/2009
+------------------------------------------------------------
+• O gerador do HGP precisa das 4 peças de reparo e gasolina.
+• A criatura permanece confinada dentro do prédio principal do hospital.
+• Ela congela diante de feixe direto da lanterna nos olhos.
+• Use os disjuntores do corredor para economizar watts da casa:
+  - PC Windows 7 consome 1.50W
+  - Chuveiro Elétrico: 0.80W | TV: 0.50W | Geladeira: 0.40W
+  - Câmeras externas: 0.10W cada | Lâmpadas/Abajurs: 0.05W
+          </pre>
+        `);
+      } else if (activeApp === 'computer') {
+        wrapWindow('💻 Computador — Sistema Windows 7', `
+          <div style="font-size:12px;line-height:1.6">
+            <div style="display:flex;align-items:center;gap:12px;padding:10px;background:#eef5fc;border:1px solid #bcd4ee;border-radius:5px;margin-bottom:12px">
+              ${WIN_FLAG_SVG}
+              <div><b>Windows 7 Professional</b> (Service Pack 1 • 64 bits)<br><span style="color:#4a607a">Processador: Intel Core 2 Duo 2.66GHz • RAM: 4,00 GB</span></div>
+            </div>
+            <div><b>Unidades de Disco Rígido:</b></div>
+            <div style="margin:6px 0;padding:8px;border:1px solid #d5dfe9;border-radius:4px">
+              💾 <b>Disco Local (C:)</b> — 112 GB livres de 250 GB
+            </div>
+            <div style="margin:6px 0;padding:8px;border:1px solid #d5dfe9;border-radius:4px">
+              💿 <b>Unidade de DVD-RW (D:)</b> — Vazia
+            </div>
+            <div style="margin-top:10px;color:#99221b"><b>Status da Rede:</b> Sem conexão (Cabo de rede desconectado)</div>
+          </div>
+        `);
+      }
+    };
+
+    renderDesktop();
+    modalOverlay.classList.remove('hidden');
   }
 
   function openMirrorModal() {
@@ -1209,6 +1668,34 @@
     } else if (k === 't') {
       Sound.unlock();
       cycleFlashlightType();
+    } else if (k === 'q') {
+      Sound.unlock();
+      stepTVChannel(-1);
+    } else if (k === 'x') {
+      Sound.unlock();
+      stepTVChannel(1);
+    } else if (k === 'g') {
+      Sound.unlock();
+      toggleTVPower();
+    } else if (k === 'v' && house.state.hasRemoteInHand) {
+      Sound.unlock();
+      engine.player.holdingRemote = !engine.player.holdingRemote;
+      Sound.playSwitchClick();
+      updateRemoteHud();
+    } else if (e.code === 'Space' && !house.state.inBathtub && Math.abs(engine.player.vy || 0) < 0.05) {
+      e.preventDefault();
+      engine.player.vy = 5.6;
+    } else if (k === 'k') {
+      Sound.unlock();
+      scrubShowerPart('arms');
+    } else if (k === 'l') {
+      Sound.unlock();
+      scrubShowerPart('head');
+    } else if (k === 'h' && house.state.inBathtub) {
+      Sound.unlock();
+      house.exitBathtub();
+      updateShowerHud();
+      showSubtitle('🛁 Você saiu da banheira.');
     } else if (k === 'c') {
       engine.player.crouch = !engine.player.crouch;
     }
@@ -1538,29 +2025,107 @@
       if (keys['d'] || keys['arrowright']) strafeInput += 1;
       if (keys['a'] || keys['arrowleft']) strafeInput -= 1;
 
-      if (fwdInput !== 0 || strafeInput !== 0) {
-        const yaw = engine.player.yaw;
-        const fx = -Math.sin(yaw);
-        const fz = -Math.cos(yaw);
-        const rx = Math.cos(yaw);
-        const rz = -Math.sin(yaw);
+      if (house.state.inBathtub) {
+        // Keep player inside bathtub until pressing [H] or clicking Sair / Banheira
+        engine.player.x = -3.45;
+        engine.player.y = 0.16;
+        engine.player.vy = 0;
+        engine.player.z = 3.16;
+      } else {
+        if (fwdInput !== 0 || strafeInput !== 0) {
+          const yaw = engine.player.yaw;
+          const fx = -Math.sin(yaw);
+          const fz = -Math.cos(yaw);
+          const rx = Math.cos(yaw);
+          const rz = -Math.sin(yaw);
 
-        let mx = fx * fwdInput + rx * strafeInput;
-        let mz = fz * fwdInput + rz * strafeInput;
-        const len = Math.hypot(mx, mz) || 1;
-        const speed = (keys['shift'] ? 4.2 : 2.75) * (engine.player.crouch ? 0.6 : 1.0);
-        mx = (mx / len) * speed * dt;
-        mz = (mz / len) * speed * dt;
+          let mx = fx * fwdInput + rx * strafeInput;
+          let mz = fz * fwdInput + rz * strafeInput;
+          const len = Math.hypot(mx, mz) || 1;
+          const speed = (keys['shift'] ? 4.2 : 2.75) * (engine.player.crouch ? 0.6 : 1.0);
+          mx = (mx / len) * speed * dt;
+          mz = (mz / len) * speed * dt;
 
-        engine.movePlayer(mx, mz);
-        engine.bobPhase += dt * (keys['shift'] ? 12 : 8.5);
-        stepAccum += dt * (keys['shift'] ? 2.5 : 1.8);
-        if (stepAccum >= 0.85) {
-          stepAccum = 0;
-          const room = getCurrentRoom();
-          Sound.playFootstep(room ? room.floor : 'wood');
+          engine.movePlayer(mx, mz);
+
+          engine.bobPhase += dt * (keys['shift'] ? 12 : 8.5);
+          stepAccum += dt * (keys['shift'] ? 2.5 : 1.8);
+          if (stepAccum >= 0.85) {
+            stepAccum = 0;
+            const room = getCurrentRoom();
+            Sound.playFootstep(room ? room.floor : 'wood');
+          }
+        }
+
+        // Real continuous vertical physics, discrete stair steps & gravity across House, Basement Stairs, Yard & Hospital!
+        const px = engine.player.x, py = engine.player.y, pz = engine.player.z;
+        let floorY = 0.0;
+        if (px >= -2.7 && px <= 2.7 && pz >= -2.6 && pz <= 2.7 && py < 1.8) {
+          if (Math.abs(px) <= 0.54 && pz >= -0.15 && pz <= 2.25) {
+            if (!house.state.trapdoorOpen && py >= -0.15) {
+              floorY = 0.0;
+            } else if (pz > 2.15) {
+              floorY = 0.0;
+              tick._lastStairStep = -1;
+            } else if (pz < -0.05) {
+              floorY = -3.2;
+              tick._lastStairStep = -1;
+            } else {
+              // Quantized 11 wooden stair treads (each step ~0.291m rise, 0.20m run!)
+              const st = clamp(Math.floor((pz + 0.05) / 0.20), 0, 10);
+              floorY = -3.2 + (st + 1) * (3.2 / 11);
+              if (tick._lastStairStep !== undefined && tick._lastStairStep !== st && Math.abs(py - floorY) < 0.55) {
+                Sound.playFootstep('wood');
+                engine.bobPhase += 0.85;
+              }
+              tick._lastStairStep = st;
+            }
+          } else if (py < -0.45) {
+            floorY = -3.2;
+          } else {
+            floorY = 0.0;
+          }
+        } else if (pz >= 33.0) {
+          if (exterior && exterior.getSupportY) {
+            floorY = exterior.getSupportY(px, py, pz);
+          } else {
+            floorY = 0.0;
+          }
+        }
+
+        // Tactile step-up climb onto each tread + real gravity drop onto steps/floors!
+        const prevVy = engine.player.vy || 0;
+        if (py < floorY && (floorY - py) <= 0.58 && prevVy <= 0.5) {
+          engine.player.y += (floorY - py) * Math.min(1, dt * 24);
+          if (Math.abs(floorY - engine.player.y) < 0.005) engine.player.y = floorY;
+          engine.player.vy = 0;
+        } else {
+          engine.player.vy = prevVy - 18.0 * dt;
+          engine.player.y += engine.player.vy * dt;
+          if (engine.player.y <= floorY) {
+            if (prevVy < -3.2) {
+              const room = getCurrentRoom();
+              Sound.playFootstep(room ? room.floor : 'concrete');
+            }
+            engine.player.y = floorY;
+            engine.player.vy = 0;
+          }
+        }
+        // Keep mid-stairwell body inside stair rails when descending open stairwell
+        if (house.state.trapdoorOpen && engine.player.y < -0.35 && engine.player.y > -2.85 && pz >= -0.08 && pz <= 2.22) {
+          engine.player.x = clamp(engine.player.x, -0.44, 0.44);
         }
       }
+    }
+
+    // Advance 3D Bathing Arms Animation when scrubbing arms/head in shower (works while sitting/standing in tub!)
+    if (bathScrubTimer > 0 && house.state.showerOn && house.state.inBathtub) {
+      bathScrubTimer = Math.max(0, bathScrubTimer - dt);
+      engine.player.bathAnimActive = true;
+      engine.player.bathAnimPhase = (engine.player.bathAnimPhase || 0) + dt * 11.5;
+    } else {
+      bathScrubTimer = 0;
+      engine.player.bathAnimActive = false;
     }
 
     // Hunger (slowed), Thirst, Hygiene & Battery Drain Mechanics
@@ -1689,41 +2254,71 @@
     function computePowerLoad() {
       const items = [];
       let totalWatts = 0;
+      const brk = house.state.breakers || { appliances: true, lights: true, cameras: true, bathroom: true };
       if (house.state.powerOn) {
         const L = house.state.lights || {};
-        const roomChecks = [
-          ['Luz Corredor',  (L.hall1 && L.hall1.enabled) || (L.hall2 && L.hall2.enabled), 0.1],
-          ['Luz Quarto',    (L.bedroom && L.bedroom.enabled) || (L.bedLamp && L.bedLamp.enabled), 0.1],
-          ['Luz Sala',      (L.livingCeil && L.livingCeil.enabled) || (L.living && L.living.enabled), 0.1],
-          ['Luz Banheiro',  (L.bath && L.bath.enabled), 0.1],
-          ['Luz Escritório',(L.office && L.office.enabled), 0.1],
-          ['Luz Cozinha',   (L.kitchen && L.kitchen.enabled), 0.1],
-          ['Luz Despensa',  (L.storage && L.storage.enabled), 0.1],
-          ['Luz Porão',     (L.basement && L.basement.enabled), 0.1]
+        const lampEntries = [
+          ['Lamp. Corredor S',   L.hall1],
+          ['Lamp. Corredor N',   L.hall2],
+          ['Lamp. Quarto',       L.bedroom],
+          ['Abajur Quarto',      L.bedLamp],
+          ['Lamp. Sala',         L.livingCeil],
+          ['Abajur Sala',        L.living],
+          ['Lamp. Banheiro',     L.bath],
+          ['Lamp. Escritorio',   L.office],
+          ['Lamp. Cozinha',      L.kitchen],
+          ['Lamp. Despensa',     L.storage],
+          ['Lamp. Porao',        L.basement]
         ];
-        for (const [name, isOn, watts] of roomChecks) {
-          if (isOn) {
-            items.push({ name, watts });
-            totalWatts += watts;
+        for (const [name, entry] of lampEntries) {
+          if (entry && entry.light && entry.light.enabled) {
+            items.push({ name, watts: 0.05 });
+            totalWatts += 0.05;
           }
         }
-        if (house.state.tvOn) {
-          items.push({ name: 'TV / Câmeras CCTV', watts: 0.5 });
+        if (brk.appliances && house.state.tvOn) {
+          items.push({ name: 'Televisao', watts: 0.5 });
           totalWatts += 0.5;
         }
-        if (house.state.fridgeOpen) {
-          items.push({ name: 'Geladeira Aberta', watts: 0.4 });
+        if (brk.appliances) {
+          items.push({ name: 'Geladeira', watts: 0.4 });
           totalWatts += 0.4;
+        }
+        if (brk.appliances && house.state.pcOn) {
+          items.push({ name: 'PC Escritorio', watts: 1.5 });
+          totalWatts += 1.5;
+        }
+        if (brk.appliances && house.state.microwaveOn) {
+          items.push({ name: 'Micro-ondas', watts: 1.2 });
+          totalWatts += 1.2;
+        }
+        if (brk.bathroom && house.state.showerOn) {
+          items.push({ name: 'Chuveiro Eletrico', watts: 0.8 });
+          totalWatts += 0.8;
+        }
+        if (brk.cameras) {
+          for (let ci = 1; ci <= 4; ci++) {
+            items.push({ name: `Camera 0${ci}`, watts: 0.1 });
+            totalWatts += 0.1;
+          }
         }
       }
       const unwashed = vitals.daysWithoutShower >= 1 || vitals.unwashedSeconds >= 180;
-      return { totalWatts: Math.round(totalWatts * 100) / 100, items, unwashed };
+      return { totalWatts: Math.round(totalWatts * 100) / 100, items, unwashed, breakers: { ...brk } };
     }
 
     const loadInfo = computePowerLoad();
     house.update(dt);
     exterior.update(dt, loadInfo);
     engine.render();
+
+    const br = house.state.breakers;
+    const hudSig = `${house.state.inBathtub?1:0}${house.state.showerOn?1:0}${house.state.showerWashArms}${house.state.showerWashHead}|${house.state.hasRemoteInHand?1:0}${house.state.tvOn?1:0}${house.state.tvChannel}${house.state.powerOn?1:0}|${br.appliances?1:0}${br.cameras?1:0}${br.bathroom?1:0}`;
+    if (tick._lastHudSig !== hudSig) {
+      tick._lastHudSig = hudSig;
+      updateShowerHud();
+      updateRemoteHud();
+    }
 
     // Update HUD 5000W Energy bar & Held Jerrycan status only when values actually change
     if (fuelFillEl && fuelValEl) {

@@ -1086,6 +1086,45 @@
       });
     }
 
+    playGlassShatter(volume = 0.36) {
+      this.unlock();
+      if (this.muted || !this.ctx) return;
+      const t = this.ctx.currentTime;
+      // Sharp electrical arc pop + cascading crystalline tube shatter shards
+      this.playNoiseBurst(0.11, 2200, 7200, volume, 0.0);
+      this.playNoiseBurst(0.24, 1400, 5600, volume * 0.65, 0.08);
+      [0.02, 0.07, 0.14, 0.22].forEach((d, idx) => {
+        const o = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        o.type = 'triangle';
+        o.frequency.setValueAtTime(1650 + idx * 420 + (idx % 2) * 310, t + d);
+        o.frequency.exponentialRampToValueAtTime(620, t + d + 0.09);
+        g.gain.setValueAtTime(volume * 0.28, t + d);
+        g.gain.exponentialRampToValueAtTime(0.0008, t + d + 0.10);
+        o.connect(g); g.connect(this.master);
+        o.start(t + d); o.stop(t + d + 0.11);
+      });
+    }
+
+    playCircuitFlicker(volume = 0.16) {
+      this.unlock();
+      if (this.muted || !this.ctx) return;
+      const t = this.ctx.currentTime;
+      const o = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      o.type = 'sawtooth';
+      o.frequency.setValueAtTime(120, t);
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.linearRampToValueAtTime(volume, t + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.19);
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = 620;
+      o.connect(bp); bp.connect(g); g.connect(this.master);
+      o.start(t); o.stop(t + 0.21);
+      this.playNoiseBurst(0.04, 1100, 3400, volume * 0.65, 0.01);
+    }
+
     playMonsterSound(kind) {
       this.unlock();
       if (this.muted || !this.ctx) return;
@@ -1093,6 +1132,36 @@
       if (kind === 'freeze') {
         // Sharp hissing recoil shriek when flashlight shines in its eyes!
         this.playNoiseBurst(0.32, 950, 3200, 0.30, 0.0);
+        return;
+      }
+      if (kind === 'whisper' || kind === 'stalk_breath') {
+        // Eerie raspy breathing / hollow click in dark corridor (psychological dread!)
+        this.playNoiseBurst(0.42, 420, 1450, 0.22, 0.0);
+        this.playNoiseBurst(0.36, 300, 1100, 0.16, 0.48);
+        [0.12, 0.22, 0.52].forEach((d, i) => {
+          const clickO = this.ctx.createOscillator();
+          const clickG = this.ctx.createGain();
+          clickO.type = 'square';
+          clickO.frequency.setValueAtTime(95 + i * 28, t + d);
+          clickO.frequency.exponentialRampToValueAtTime(42, t + d + 0.04);
+          clickG.gain.setValueAtTime(0.14, t + d);
+          clickG.gain.exponentialRampToValueAtTime(0.001, t + d + 0.045);
+          clickO.connect(clickG); clickG.connect(this.master);
+          clickO.start(t + d); clickO.stop(t + d + 0.05);
+        });
+        return;
+      }
+      if (kind === 'smash') {
+        this.playGlassShatter(0.42);
+        const oS = this.ctx.createOscillator();
+        const gS = this.ctx.createGain();
+        oS.type = 'sawtooth';
+        oS.frequency.setValueAtTime(140, t);
+        oS.frequency.exponentialRampToValueAtTime(52, t + 0.28);
+        gS.gain.setValueAtTime(0.24, t);
+        gS.gain.exponentialRampToValueAtTime(0.001, t + 0.30);
+        oS.connect(gS); gS.connect(this.master);
+        oS.start(t); oS.stop(t + 0.32);
         return;
       }
       const o = this.ctx.createOscillator();

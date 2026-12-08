@@ -68,59 +68,105 @@
       addNoise(ctx, w, h, 22);
     }), true);
 
-    // 2. Grimy Hallway Wallpaper
-    upload('wallpaperDark', makeCanvas(256, 256, (ctx, w, h) => {
-      ctx.fillStyle = '#2e352b';
+    // 2. Seamless Exotic Molded Emerald-Obsidian Damask Hallway Wallpaper (512x512, zero horizontal tile seam)
+    upload('wallpaperDark', makeCanvas(512, 512, (ctx, w, h) => {
+      ctx.fillStyle = '#1b2b20';
       ctx.fillRect(0, 0, w, h);
-      for (let x = 0; x < w; x += 16) {
-        ctx.fillStyle = x % 32 === 0 ? 'rgba(16, 22, 16, 0.35)' : 'rgba(65, 76, 58, 0.18)';
-        ctx.fillRect(x, 0, 8, h);
+      // Tactile silk strié vertical bands
+      for (let x = 0; x < w; x += 32) {
+        ctx.fillStyle = x % 64 === 0 ? 'rgba(8, 14, 10, 0.42)' : 'rgba(98, 128, 92, 0.16)';
+        ctx.fillRect(x, 0, 16, h);
+        ctx.fillStyle = 'rgba(170, 210, 155, 0.07)';
+        ctx.fillRect(x + 15, 0, 2, h);
       }
-      // baseboard grime at bottom & top
-      const grad = ctx.createLinearGradient(0, 0, 0, h);
-      grad.addColorStop(0, 'rgba(8, 12, 9, 0.55)');
-      grad.addColorStop(0.2, 'rgba(0,0,0,0)');
-      grad.addColorStop(0.8, 'rgba(0,0,0,0)');
-      grad.addColorStop(1, 'rgba(8, 10, 7, 0.65)');
-      ctx.fillStyle = grad;
-      ctx.fillRect(0, 0, w, h);
-      // subtle water stains
-      ctx.fillStyle = 'rgba(18, 20, 12, 0.25)';
-      ctx.beginPath(); ctx.ellipse(70, 55, 28, 45, 0.2, 0, Math.PI * 2); ctx.fill();
-      ctx.beginPath(); ctx.ellipse(195, 175, 36, 55, -0.1, 0, Math.PI * 2); ctx.fill();
-      addNoise(ctx, w, h, 26);
+      // Sculpted Art-Nouveau / Exotic Embossed Medallions repeating seamlessly on 64px grid
+      for (let y = 32; y < h; y += 64) {
+        for (let x = 32; x < w; x += 64) {
+          ctx.strokeStyle = 'rgba(12, 18, 12, 0.65)';
+          ctx.lineWidth = 3.0;
+          ctx.beginPath();
+          ctx.moveTo(x, y - 20);
+          ctx.bezierCurveTo(x + 18, y - 8, x + 18, y + 8, x, y + 20);
+          ctx.bezierCurveTo(x - 18, y + 8, x - 18, y - 8, x, y - 20);
+          ctx.stroke();
+          ctx.strokeStyle = 'rgba(135, 165, 112, 0.34)';
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.moveTo(x - 1, y - 21);
+          ctx.bezierCurveTo(x + 17, y - 9, x + 17, y + 7, x - 1, y + 19);
+          ctx.bezierCurveTo(x - 19, y + 7, x - 19, y - 9, x - 1, y - 21);
+          ctx.stroke();
+          ctx.fillStyle = 'rgba(165, 150, 96, 0.18)';
+          ctx.beginPath(); ctx.arc(x, y, 4.5, 0, Math.PI * 2); ctx.fill();
+        }
+      }
+      // Organic resinous patina blobs kept cleanly away from Y=0/512 wrap border
+      ctx.fillStyle = 'rgba(24, 32, 18, 0.24)';
+      ctx.beginPath(); ctx.ellipse(140, 150, 52, 74, 0.2, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(390, 355, 62, 82, -0.1, 0, Math.PI * 2); ctx.fill();
+      addNoise(ctx, w, h, 20);
     }), true);
 
-    // 3. Muted Vintage Room Wallpaper
-    upload('wallpaperRoom', makeCanvas(256, 256, (ctx, w, h) => {
-      ctx.fillStyle = '#38342b';
+    // 3. Seamless Exotic Venetian Plaster & Filigree Gold-Ochre Room Wallpaper (512x512)
+    upload('wallpaperRoom', makeCanvas(512, 512, (ctx, w, h) => {
+      ctx.fillStyle = '#3b3328';
       ctx.fillRect(0, 0, w, h);
-      ctx.strokeStyle = 'rgba(72, 66, 50, 0.25)';
-      ctx.lineWidth = 1.5;
-      for (let y = 16; y < h; y += 32) {
-        for (let x = 16; x < w; x += 32) {
+      // Deep textured plaster swirls tiled smoothly inside interior
+      for (let i = 0; i < 48; i++) {
+        ctx.fillStyle = i % 2 === 0 ? 'rgba(255, 232, 188, 0.04)' : 'rgba(18, 12, 8, 0.06)';
+        const px = 48 + ((i * 83) % (w - 96));
+        const py = 48 + ((i * 119) % (h - 96));
+        ctx.beginPath();
+        ctx.ellipse(px, py, 44, 28, (i % 6) * 0.45, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // Intricate ornamental double-diamond filigree motif
+      for (let y = 32; y < h; y += 64) {
+        for (let x = 32; x < w; x += 64) {
+          ctx.strokeStyle = 'rgba(22, 16, 12, 0.45)';
+          ctx.lineWidth = 2.4;
           ctx.beginPath();
-          ctx.moveTo(x, y - 8); ctx.lineTo(x + 6, y); ctx.lineTo(x, y + 8); ctx.lineTo(x - 6, y);
+          ctx.moveTo(x, y - 19); ctx.lineTo(x + 15, y); ctx.lineTo(x, y + 19); ctx.lineTo(x - 15, y);
           ctx.closePath();
           ctx.stroke();
+          ctx.strokeStyle = 'rgba(168, 144, 98, 0.34)';
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.moveTo(x - 1, y - 19); ctx.lineTo(x + 14, y); ctx.lineTo(x - 1, y + 19); ctx.lineTo(x - 16, y);
+          ctx.closePath();
+          ctx.stroke();
+          ctx.fillStyle = 'rgba(195, 165, 108, 0.25)';
+          ctx.fillRect(x - 3, y - 3, 6, 6);
         }
       }
-      addNoise(ctx, w, h, 24);
+      addNoise(ctx, w, h, 18);
     }), true);
 
-    // 4. Bathroom Tiles
-    upload('tileBath', makeCanvas(256, 256, (ctx, w, h) => {
-      ctx.fillStyle = '#3d4c46';
+    // 4. Exotic Glazed Emerald-Jade Ceramic Bathroom Tiles with Ornamental Center Veining (512x512)
+    upload('tileBath', makeCanvas(512, 512, (ctx, w, h) => {
+      ctx.fillStyle = '#1d2724'; // Deep recessed mortar grout
       ctx.fillRect(0, 0, w, h);
-      const step = 32;
+      const step = 64;
       for (let y = 0; y < h; y += step) {
         for (let x = 0; x < w; x += step) {
-          const v = 54 + (((x + y) / step) % 2) * 12 + (Math.random() * 8 | 0);
-          ctx.fillStyle = `rgb(${v - 6}, ${v + 8}, ${v + 2})`;
-          ctx.fillRect(x + 2, y + 2, step - 3, step - 3);
+          const offset = (Math.floor(y / step) % 2) * (step * 0.5);
+          const tx = (x + offset) % w;
+          const v = 58 + (((x + y) / step) % 2) * 10 + (Math.random() * 8 | 0);
+          ctx.fillStyle = `rgb(${v - 6}, ${v + 18}, ${v + 12})`;
+          ctx.fillRect(tx + 3, y + 3, step - 6, step - 6);
+          // Ornamental tile inset rhombus
+          ctx.strokeStyle = 'rgba(175, 232, 222, 0.14)';
+          ctx.lineWidth = 1;
+          ctx.strokeRect(tx + 10, y + 10, step - 20, step - 20);
+          // Beveled ceramic specular edge
+          ctx.fillStyle = 'rgba(220, 250, 244, 0.20)';
+          ctx.fillRect(tx + 3, y + 3, step - 6, 2);
+          ctx.fillRect(tx + 3, y + 3, 2, step - 6);
+          ctx.fillStyle = 'rgba(8, 14, 12, 0.35)';
+          ctx.fillRect(tx + 3, y + step - 5, step - 6, 2);
         }
       }
-      addNoise(ctx, w, h, 20);
+      addNoise(ctx, w, h, 13);
     }), true);
 
     // 5. Kitchen Checkerboard Tile
@@ -1145,22 +1191,44 @@
     }), false);
 
     upload('hgpSign', makeCanvas(512, 256, (ctx, w, h) => {
-      ctx.fillStyle = '#18201d';
+      // Weathered, rain-streaked, rusted abandoned HGP signboard
+      const bg = ctx.createLinearGradient(0, 0, 0, h);
+      bg.addColorStop(0, '#121815');
+      bg.addColorStop(0.65, '#19211d');
+      bg.addColorStop(1, '#101412');
+      ctx.fillStyle = bg;
       ctx.fillRect(0, 0, w, h);
-      // Natural Hospital Green Cross
-      ctx.fillStyle = '#2ea866';
+      ctx.strokeStyle = '#3a2b20';
+      ctx.lineWidth = 10;
+      ctx.strokeRect(5, 5, w - 10, h - 10);
+      // Faded Hospital Green Cross with peeling paint
+      ctx.fillStyle = '#247a4b';
       ctx.fillRect(110, 32, 28, 78);
       ctx.fillRect(85, 57, 78, 28);
-      // Clean white/off-white Hospital Text
-      ctx.fillStyle = '#e8efeb';
+      // Grimy stenciled Hospital Text
+      ctx.fillStyle = '#c8d1cb';
       ctx.font = 'bold 84px sans-serif';
       ctx.fillText('HGP', 184, 100);
       ctx.font = 'bold 24px sans-serif';
       ctx.fillText('HOSPITAL GERAL DE URGENCIA', 64, 152);
-      ctx.fillStyle = '#b4d6c4';
+      ctx.fillStyle = '#8fa899';
       ctx.font = 'bold 23px sans-serif';
-      ctx.fillText('PORTE III', 198, 186);
-      addNoise(ctx, w, h, 14);
+      ctx.fillText('PORTE III — ALA INTERDITADA', 102, 186);
+      // Vertical rainwater, rust streaks & mildew blotches
+      for (let i = 0; i < 24; i++) {
+        const sx = (i * 23 + (i % 5) * 11) % w;
+        const sh = 65 + (i % 4) * 48;
+        ctx.fillStyle = i % 3 === 0 ? 'rgba(82, 42, 20, 0.34)' : 'rgba(10, 14, 11, 0.38)';
+        ctx.fillRect(sx, (i % 3) * 14, 4 + (i % 5), sh);
+      }
+      // Hairline cracks across sign face
+      ctx.strokeStyle = 'rgba(8, 10, 9, 0.72)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(42, 18); ctx.lineTo(74, 96); ctx.lineTo(62, 168); ctx.lineTo(94, 240);
+      ctx.moveTo(420, 12); ctx.lineTo(395, 88); ctx.lineTo(418, 174);
+      ctx.stroke();
+      addNoise(ctx, w, h, 24);
     }), false);
 
     upload('favelaWall', makeCanvas(128, 128, (ctx, w, h) => {
@@ -1795,18 +1863,98 @@
       addNoise(ctx, w, h, 10);
     }), false);
 
-    // 34. Clean Clinical Hospital Porcelain Tile (Hospital Geral de Urgência)
+    // 34. Abandoned Stained & Cracked Clinical Porcelain Tile (Hospital Geral de Urgência)
     upload('hospitalTile', makeCanvas(256, 256, (ctx, w, h) => {
-      ctx.fillStyle = '#adb7b2';
+      ctx.fillStyle = '#8b958f';
       ctx.fillRect(0, 0, w, h);
-      ctx.strokeStyle = '#717b76';
+      // Subtle tile-to-tile discoloration & mildew grime
+      for (let ty = 0; ty < 4; ty++) {
+        for (let tx = 0; tx < 4; tx++) {
+          const shade = ((tx * 7 + ty * 13) % 5) - 2;
+          ctx.fillStyle = `rgb(${132 + shade * 4}, ${142 + shade * 4}, ${136 + shade * 3})`;
+          ctx.fillRect(tx * 64 + 2, ty * 64 + 2, 60, 60);
+          if ((tx + ty) % 3 === 0) {
+            ctx.fillStyle = 'rgba(34, 44, 34, 0.16)';
+            ctx.beginPath();
+            ctx.arc(tx * 64 + 32, ty * 64 + 34, 20, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+      }
+      ctx.strokeStyle = '#3a423e';
       ctx.lineWidth = 3;
       for (let i = 0; i <= 4; i++) {
         const p = (i * w) / 4;
         ctx.beginPath(); ctx.moveTo(p, 0); ctx.lineTo(p, h); ctx.stroke();
         ctx.beginPath(); ctx.moveTo(0, p); ctx.lineTo(w, p); ctx.stroke();
       }
-      addNoise(ctx, w, h, 10);
+      // Diagonal cracks in old floor tiles
+      ctx.strokeStyle = 'rgba(20, 24, 22, 0.55)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(16, 20); ctx.lineTo(44, 48); ctx.lineTo(58, 42);
+      ctx.moveTo(148, 134); ctx.lineTo(176, 178); ctx.lineTo(188, 184);
+      ctx.moveTo(74, 202); ctx.lineTo(116, 232);
+      ctx.stroke();
+      addNoise(ctx, w, h, 20);
+    }), true);
+
+    // 34b. Decaying Abandoned Hospital Interior Plaster (peeling paint, damp mold & clinical wainscoting line)
+    upload('abandonedHospWall', makeCanvas(512, 512, (ctx, w, h) => {
+      const grad = ctx.createLinearGradient(0, 0, 0, h);
+      grad.addColorStop(0, '#5a635e');
+      grad.addColorStop(0.56, '#6e7770');
+      grad.addColorStop(0.58, '#414c48');
+      grad.addColorStop(1, '#313935');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, w, h);
+      // Clinical dado rail seam
+      ctx.fillStyle = '#2b322e';
+      ctx.fillRect(0, Math.floor(h * 0.56), w, 10);
+      // Damp water leaks from ceiling + black mold patches
+      for (let i = 0; i < 22; i++) {
+        const x = (i * 29 + 13) % w;
+        const dropH = 90 + (i % 5) * 65;
+        ctx.fillStyle = i % 2 === 0 ? 'rgba(24, 30, 24, 0.24)' : 'rgba(54, 48, 34, 0.20)';
+        ctx.fillRect(x, 0, 8 + (i % 7), dropH);
+      }
+      for (let i = 0; i < 18; i++) {
+        const cx = (i * 53 + 27) % w;
+        const cy = (i * 89 + 41) % h;
+        const rad = 18 + (i % 4) * 14;
+        ctx.fillStyle = 'rgba(20, 26, 20, 0.22)';
+        ctx.beginPath(); ctx.arc(cx, cy, rad, 0, Math.PI * 2); ctx.fill();
+      }
+      // Peeling plaster hairline cracks
+      ctx.strokeStyle = 'rgba(18, 20, 18, 0.52)';
+      ctx.lineWidth = 1.6;
+      for (let c = 0; c < 6; c++) {
+        const sx = 35 + c * 82;
+        ctx.beginPath();
+        ctx.moveTo(sx, 20);
+        ctx.lineTo(sx - 12, 135);
+        ctx.lineTo(sx + 16, 245);
+        ctx.lineTo(sx - 6, 360);
+        ctx.stroke();
+      }
+      addNoise(ctx, w, h, 22);
+    }), true);
+
+    // 34c. Corroded Rusted Steel / Moldy Abandoned Exterior Concrete
+    upload('abandonedConcrete', makeCanvas(512, 512, (ctx, w, h) => {
+      ctx.fillStyle = '#4a4f4a';
+      ctx.fillRect(0, 0, w, h);
+      for (let y = 0; y < h; y += 64) {
+        ctx.fillStyle = 'rgba(16, 18, 16, 0.25)';
+        ctx.fillRect(0, y, w, 3);
+      }
+      for (let i = 0; i < 32; i++) {
+        const rx = (i * 37) % w;
+        const ry = (i * 61) % h;
+        ctx.fillStyle = i % 3 === 0 ? 'rgba(72, 40, 22, 0.25)' : 'rgba(22, 28, 22, 0.26)';
+        ctx.fillRect(rx, ry, 10 + (i % 14), 48 + (i % 5) * 24);
+      }
+      addNoise(ctx, w, h, 26);
     }), true);
 
     // 35. Battery Labels: Green Alkaline (100W), Red Pro (250W), Blue Max (500W)
@@ -1842,6 +1990,70 @@
     solidTex('elevatorMetal', '#5e6569', 14);
     solidTex('mechGearTex', '#474c52', 22);
     solidTex('mechWireTex', '#a64d28', 18);
+
+    // 37. Hospital Emergency Exit Steel Door ('SAÍDA DE EMERGÊNCIA') & Overhead Illuminated Exit Sign
+    upload('emergencyExitDoor', makeCanvas(256, 512, (ctx, w, h) => {
+      // Heavy weathered hospital fire-rated steel door
+      const bg = ctx.createLinearGradient(0, 0, w, h);
+      bg.addColorStop(0, '#3a4240');
+      bg.addColorStop(0.5, '#47504d');
+      bg.addColorStop(1, '#2b312f');
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, w, h);
+      // Recessed door steel border frame
+      ctx.strokeStyle = '#1d2220';
+      ctx.lineWidth = 10;
+      ctx.strokeRect(10, 10, w - 20, h - 20);
+      // Small reinforced wired-glass vision window near top
+      ctx.fillStyle = '#182422';
+      ctx.fillRect(72, 46, 112, 92);
+      ctx.strokeStyle = '#242b29';
+      ctx.lineWidth = 5;
+      ctx.strokeRect(72, 46, 112, 92);
+      // Green & white regulatory 'SAÍDA DE EMERGÊNCIA' safety plate on door
+      ctx.fillStyle = '#126e3c';
+      ctx.fillRect(24, 168, w - 48, 92);
+      ctx.strokeStyle = '#d8e6dd';
+      ctx.lineWidth = 4;
+      ctx.strokeRect(28, 172, w - 56, 84);
+      ctx.fillStyle = '#eef7f1';
+      ctx.textAlign = 'center';
+      ctx.font = 'bold 28px sans-serif';
+      ctx.fillText('SAIDA DE', w / 2, 206);
+      ctx.font = 'bold 26px sans-serif';
+      ctx.fillText('EMERGENCIA', w / 2, 240);
+      // Red/white hazard stripe band below panic bar
+      ctx.fillStyle = '#8c2320';
+      ctx.fillRect(24, 294, w - 48, 32);
+      ctx.fillStyle = '#e4dcd0';
+      ctx.font = 'bold 16px sans-serif';
+      ctx.fillText('EMPURRE PARA ABRIR', w / 2, 316);
+      // Scuffs, rust streaks & kick-plate grime at bottom
+      ctx.fillStyle = 'rgba(20, 22, 20, 0.35)';
+      ctx.fillRect(14, h - 96, w - 28, 82);
+      for (let i = 0; i < 14; i++) {
+        ctx.fillStyle = i % 2 === 0 ? 'rgba(74, 38, 18, 0.28)' : 'rgba(12, 14, 12, 0.25)';
+        ctx.fillRect(18 + i * 16, 140 + (i % 4) * 35, 5, 65 + (i % 3) * 40);
+      }
+      ctx.textAlign = 'left';
+      addNoise(ctx, w, h, 20);
+    }), false);
+
+    upload('emergencyExitSign', makeCanvas(256, 96, (ctx, w, h) => {
+      ctx.fillStyle = '#0e5e32';
+      ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = '#dff5e8';
+      ctx.lineWidth = 6;
+      ctx.strokeRect(5, 5, w - 10, h - 10);
+      ctx.fillStyle = '#ffffff';
+      ctx.textAlign = 'center';
+      ctx.font = 'bold 24px sans-serif';
+      ctx.fillText('SAIDA DE', w / 2, 38);
+      ctx.font = 'bold 24px sans-serif';
+      ctx.fillText('EMERGENCIA', w / 2, 72);
+      ctx.textAlign = 'left';
+      addNoise(ctx, w, h, 8);
+    }), false);
 
     return map;
   }

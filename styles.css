@@ -890,3 +890,401 @@ html, body {
     gap: 8px;
   }
 }
+
+.action-hud-bar {
+  position: fixed;
+  bottom: 48px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 14px;
+  background: rgba(5, 16, 12, 0.92);
+  border: 1px solid var(--border-teal);
+  border-radius: 8px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.65);
+  z-index: 25;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+.action-hud-bar.hidden { display: none; }
+.action-hud-title {
+  color: var(--glow-cyan);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 700;
+  margin-right: 4px;
+}
+
+/* Pixelated Retro 2009 Windows 7 Professional Aero Desktop UI inside Modal */
+.modal-card.win7-mode {
+  max-width: 780px;
+  width: 94vw;
+  background: #06274b;
+  border: 6px solid #1e2228;
+  border-radius: 6px;
+  box-shadow: 0 22px 60px rgba(0, 0, 0, 0.92), inset 0 0 0 2px #3b424d;
+  color: #f4f9ff;
+}
+.modal-card.win7-mode .modal-body { display: none; }
+.modal-card.win7-mode .modal-visual { padding: 0; border: none; max-height: none; }
+.win7-desktop {
+  position: relative;
+  width: 100%;
+  height: 490px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  font-family: 'Courier New', Tahoma, monospace;
+  image-rendering: pixelated;
+  overflow: hidden;
+  user-select: none;
+  background:
+    repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.14) 0px, rgba(0, 0, 0, 0.14) 1px, transparent 1px, transparent 3px),
+    repeating-linear-gradient(90deg, rgba(0, 20, 45, 0.12) 0px, rgba(0, 20, 45, 0.12) 1px, transparent 1px, transparent 3px),
+    radial-gradient(circle at 58% 42%, rgba(92, 195, 255, 0.42) 0%, rgba(24, 112, 196, 0.22) 40%, rgba(6, 36, 74, 0) 72%),
+    linear-gradient(135deg, #06254a 0%, #1463ad 48%, #0b417a 100%);
+  -webkit-font-smoothing: none;
+}
+.win7-pixel-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 20;
+  background:
+    repeating-linear-gradient(to bottom, rgba(0, 0, 0, 0.18) 0px, rgba(0, 0, 0, 0.18) 1px, transparent 1px, transparent 3px),
+    radial-gradient(circle at center, transparent 58%, rgba(0, 8, 16, 0.42) 100%);
+}
+.win7-wallpaper-flag {
+  position: absolute;
+  left: 53%;
+  top: 45%;
+  transform: translate(-50%, -50%) rotate(-4deg);
+  width: 130px;
+  height: 112px;
+  opacity: 0.22;
+  pointer-events: none;
+  filter: drop-shadow(0 0 26px rgba(120, 220, 255, 0.75));
+}
+.win7-build-watermark {
+  position: absolute;
+  right: 12px;
+  bottom: 46px;
+  text-align: right;
+  font-size: 11px;
+  color: rgba(235, 246, 255, 0.78);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
+  pointer-events: none;
+}
+.win7-clock-gadget {
+  position: absolute;
+  right: 16px;
+  top: 14px;
+  width: 108px;
+  background: rgba(12, 34, 62, 0.45);
+  border: 1px solid rgba(185, 228, 255, 0.35);
+  border-radius: 10px;
+  padding: 6px;
+  text-align: center;
+  backdrop-filter: blur(4px);
+}
+.win7-stage {
+  position: relative;
+  flex: 1;
+  padding: 14px;
+}
+.win7-icons {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 96px;
+}
+.win7-icon {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 6px 4px;
+  border-radius: 4px;
+  background: transparent;
+  border: 1px solid transparent;
+  color: #fff;
+  font-size: 11px;
+  line-height: 1.2;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.95);
+  cursor: pointer;
+}
+.win7-icon:hover {
+  background: linear-gradient(to bottom, rgba(255, 255, 255, 0.28), rgba(140, 208, 255, 0.16));
+  border-color: rgba(205, 236, 255, 0.65);
+}
+.win7-icon-glyph { font-size: 26px; }
+.win7-window {
+  position: absolute;
+  left: 118px;
+  top: 14px;
+  right: 16px;
+  bottom: 12px;
+  background: #e9eef5;
+  color: #1c2430;
+  border: 2px solid #75b4e8;
+  border-radius: 2px;
+  box-shadow: 4px 4px 0 rgba(0, 12, 28, 0.55);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  z-index: 4;
+}
+.win7-window.maximized {
+  left: 6px;
+  top: 6px;
+  right: 6px;
+  bottom: 6px;
+}
+.win7-titlebar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 8px;
+  background: linear-gradient(to bottom, rgba(226, 242, 255, 0.92) 0%, rgba(164, 210, 246, 0.88) 48%, rgba(196, 228, 252, 0.92) 100%);
+  border-bottom: 1px solid #8ab9df;
+  font-size: 12px;
+  font-weight: 600;
+  color: #0b2440;
+  text-shadow: 0 0 6px #fff;
+}
+.win7-cap-btns {
+  display: flex;
+  gap: 2px;
+}
+.win7-cap-btn {
+  background: linear-gradient(to bottom, #f4f9ff, #d3e5f6);
+  color: #1d354f;
+  border: 1px solid #8ca8c4;
+  border-radius: 3px;
+  padding: 1px 8px;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.win7-win-close {
+  background: linear-gradient(to bottom, #f4867d, #cf3122);
+  color: #fff;
+  border: 1px solid #8c1e16;
+  border-radius: 3px;
+  padding: 1px 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.win7-win-body {
+  flex: 1;
+  overflow: auto;
+  padding: 10px 14px;
+  background: #fff;
+}
+.win7-chrome-tabs {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  background: #b9cfe7;
+  padding: 5px 8px 0;
+}
+.win7-chrome-tab {
+  background: #f1f3f4;
+  color: #202124;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 5px 14px;
+  border-radius: 6px 6px 0 0;
+}
+.win7-chrome-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: #f1f3f4;
+  padding: 6px 10px;
+  border-bottom: 1px solid #dadce0;
+}
+.win7-chrome-url {
+  flex: 1;
+  background: #fff;
+  border: 1px solid #c6cbd2;
+  border-radius: 14px;
+  padding: 4px 12px;
+  font-size: 12px;
+  color: #4a5568;
+}
+.win7-offline-box {
+  text-align: center;
+  padding: 10px 12px;
+}
+.win7-offline-box h3 {
+  margin: 4px 0 6px;
+  font-size: 18px;
+  color: #202124;
+}
+.win7-offline-box p {
+  margin: 0 0 8px;
+  font-size: 12px;
+  color: #5f6368;
+}
+.win7-mines-grid {
+  display: grid;
+  grid-template-columns: repeat(8, 30px);
+  gap: 2px;
+  justify-content: center;
+  margin: 10px auto;
+}
+.win7-mine-cell {
+  width: 30px;
+  height: 30px;
+  background: linear-gradient(to bottom, #f2f7ff, #bfd0e6);
+  border: 1px solid #7f98b8;
+  font-weight: 700;
+  font-size: 13px;
+  cursor: pointer;
+  color: #1c2430;
+}
+.win7-mine-cell.revealed {
+  background: #e6ecf5;
+  border-color: #c7d3e3;
+}
+.win7-taskbar {
+  height: 40px;
+  background: linear-gradient(to bottom, rgba(32, 74, 114, 0.78) 0%, rgba(12, 34, 58, 0.92) 50%, rgba(16, 44, 74, 0.95) 100%);
+  border-top: 1px solid rgba(190, 232, 255, 0.65);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 0 0 8px;
+  z-index: 6;
+}
+.win7-tb-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.win7-start-orb {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 1px solid rgba(180, 228, 255, 0.85);
+  background: radial-gradient(circle at 35% 28%, #7be0ff 0%, #1b87d8 48%, #073869 100%);
+  box-shadow: 0 0 10px rgba(72, 185, 255, 0.65), inset 0 2px 4px rgba(255, 255, 255, 0.6);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.win7-start-orb:hover { filter: brightness(1.14); }
+.win7-tb-app {
+  background: rgba(160, 215, 255, 0.20);
+  border: 1px solid rgba(205, 238, 255, 0.45);
+  color: #fff;
+  font-size: 11px;
+  padding: 5px 10px;
+  border-radius: 3px;
+  cursor: pointer;
+}
+.win7-tb-tray {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 100%;
+  font-size: 11px;
+  color: #eaf5ff;
+}
+.win7-show-desktop {
+  width: 14px;
+  height: 100%;
+  background: rgba(255, 255, 255, 0.14);
+  border-left: 1px solid rgba(220, 240, 255, 0.55);
+  cursor: pointer;
+}
+.win7-show-desktop:hover { background: rgba(255, 255, 255, 0.28); }
+.win7-start-menu {
+  position: absolute;
+  left: 4px;
+  bottom: 42px;
+  width: 390px;
+  background: linear-gradient(to bottom, rgba(38, 76, 114, 0.96), rgba(16, 40, 66, 0.98));
+  border: 1px solid rgba(185, 225, 255, 0.78);
+  border-radius: 7px;
+  padding: 7px;
+  display: grid;
+  grid-template-columns: 1.25fr 1fr;
+  gap: 7px;
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.75);
+  z-index: 8;
+}
+.win7-start-menu.hidden { display: none; }
+.win7-sm-left {
+  background: #fff;
+  border-radius: 4px;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 4px;
+}
+.win7-sm-search {
+  width: 100%;
+  padding: 5px 8px;
+  font-size: 11px;
+  border: 1px solid #b5c3d1;
+  border-radius: 2px;
+  font-style: italic;
+}
+.win7-sm-right {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 4px;
+  color: #eef6ff;
+}
+.win7-sm-prog {
+  background: transparent;
+  color: #1b2430;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  padding: 6px 8px;
+  text-align: left;
+  font-size: 12px;
+  cursor: pointer;
+}
+.win7-sm-prog:hover {
+  background: linear-gradient(to bottom, #eef6ff, #d5e8fc);
+  border-color: #9ec5eb;
+}
+.win7-sm-place {
+  background: transparent;
+  color: #e8f3ff;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  padding: 5px 8px;
+  text-align: left;
+  font-size: 12px;
+  cursor: pointer;
+}
+.win7-sm-place:hover {
+  background: rgba(155, 212, 255, 0.25);
+  border-color: rgba(180, 226, 255, 0.45);
+}
+.win7-shutdown-btn {
+  background: linear-gradient(to bottom, #e6685e, #a7251a);
+  color: #fff;
+  border: 1px solid rgba(255, 195, 190, 0.65);
+  border-radius: 3px;
+  padding: 6px 10px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.win7-shutdown-btn:hover { filter: brightness(1.1); }
+.win7-desktop canvas {
+  image-rendering: pixelated;
+}
+
+
