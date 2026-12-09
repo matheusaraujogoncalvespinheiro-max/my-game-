@@ -1288,3 +1288,80 @@ html, body {
 }
 
 
+
+/* Developer Mode Floating Panel */
+.dev-panel {
+  position: fixed;
+  top: 64px;
+  right: 16px;
+  width: 310px;
+  background: rgba(12, 18, 16, 0.92);
+  border: 1px solid rgba(72, 224, 148, 0.45);
+  border-radius: 10px;
+  padding: 10px 12px;
+  color: #e6f5ec;
+  font-family: 'Segoe UI', system-ui, sans-serif;
+  font-size: 12px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.65);
+  z-index: 95;
+  pointer-events: auto;
+}
+.dev-panel.hidden { display: none; }
+.dev-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  color: #6df2b0;
+  margin-bottom: 6px;
+}
+.dev-close {
+  background: transparent;
+  border: none;
+  color: #aac9ba;
+  cursor: pointer;
+  font-size: 14px;
+}
+.dev-status {
+  background: rgba(255, 255, 255, 0.06);
+  border-radius: 6px;
+  padding: 5px 8px;
+  margin-bottom: 8px;
+  font-size: 11px;
+  color: #c8e6d6;
+}
+.dev-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.dev-btn, .dev-tp-btn {
+  background: rgba(34, 52, 46, 0.9);
+  border: 1px solid rgba(100, 210, 155, 0.35);
+  border-radius: 6px;
+  color: #e8f7ee;
+  padding: 6px 6px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+.dev-btn:hover, .dev-tp-btn:hover { background: rgba(54, 92, 78, 0.95); }
+.dev-btn.active {
+  background: rgba(38, 148, 92, 0.95);
+  border-color: #9ff7c8;
+  color: #ffffff;
+}
+.dev-tp-row {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 5px;
+  margin-bottom: 6px;
+}
+.dev-hint {
+  font-size: 10px;
+  color: #8fb4a2;
+  text-align: center;
+}

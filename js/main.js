@@ -1595,6 +1595,7 @@ Data do último backup: 14/11/2009
       vitals.dayCount++;
       if (!vitals.showeredToday) vitals.daysWithoutShower++;
       vitals.showeredToday = false;
+      if (exterior && exterior.advanceDay) exterior.advanceDay();
     }
     if (fromBed) {
       vitals.hunger = Math.max(5, vitals.hunger - 10);
@@ -1668,7 +1669,7 @@ Data do último backup: 14/11/2009
     } else if (k === 't') {
       Sound.unlock();
       cycleFlashlightType();
-    } else if (k === 'q') {
+    } else if (k === 'q' && !engine.player.noclip) {
       Sound.unlock();
       stepTVChannel(-1);
     } else if (k === 'x') {
@@ -1682,7 +1683,16 @@ Data do último backup: 14/11/2009
       engine.player.holdingRemote = !engine.player.holdingRemote;
       Sound.playSwitchClick();
       updateRemoteHud();
-    } else if (e.code === 'Space' && !house.state.inBathtub && Math.abs(engine.player.vy || 0) < 0.05) {
+    } else if (e.key === 'F9') {
+      e.preventDefault();
+      toggleDevPanel();
+    } else if (k === 'n' && devModeUnlocked) {
+      toggleNoclip();
+    } else if (e.code === 'Space' && engine.player.noclip) {
+      e.preventDefault();
+    } else if (e.key === 'Control' && engine.player.noclip) {
+      e.preventDefault();
+    } else if (e.code === 'Space' && !house.state.inBathtub && !engine.player.noclip && Math.abs(engine.player.vy || 0) < 0.05) {
       e.preventDefault();
       engine.player.vy = 5.6;
     } else if (k === 'k') {
@@ -1696,10 +1706,142 @@ Data do último backup: 14/11/2009
       house.exitBathtub();
       updateShowerHud();
       showSubtitle('🛁 Você saiu da banheira.');
-    } else if (k === 'c') {
+    } else if (k === 'c' && !engine.player.noclip) {
       engine.player.crouch = !engine.player.crouch;
     }
   });
+
+  // --- DEVELOPER MODE PANEL (Noclip, Day/Night, Skip +1 Day, Scarecrow Controls & Quick Teleports) ---
+  let devModeUnlocked = false;
+  const devPanel = document.getElementById('dev-panel');
+  const devStatusEl = document.getElementById('dev-status');
+  const btnDev = document.getElementById('btn-dev');
+  const btnDevClose = document.getElementById('dev-close');
+  const btnDevNoclip = document.getElementById('dev-noclip');
+  const btnDevFullbright = document.getElementById('dev-fullbright');
+  const btnDevGhost = document.getElementById('dev-ghost');
+  const btnDevDayNight = document.getElementById('dev-daynight');
+  const btnDevNextDay = document.getElementById('dev-nextday');
+  const btnDevWater = document.getElementById('dev-water');
+  const btnDevScNext = document.getElementById('dev-sc-next');
+  const btnDevMaxPower = document.getElementById('dev-maxpower');
+
+  function updateDevPanelUI() {
+    if (!devStatusEl) return;
+    const sc = exterior && exterior.state ? exterior.state.scarecrow : { phase: 1, awake: false, wateredToday: false };
+    const scTxt = sc.awake ? 'FASE 4 (ANDANDO!)' : (sc.phase === 2 ? 'Fase 2 (SECO)' : (sc.wateredToday ? 'Fase 1 (Aguado)' : 'Fase 1 (Sem água)'));
+    devStatusEl.textContent = `Dia ${vitals.dayCount} | ${engine.isNight ? 'Noite' : 'Dia'} | Espantalho: ${scTxt}`;
+    if (btnDevNoclip) {
+      btnDevNoclip.textContent = `👻 Noclip [N]: ${engine.player.noclip ? 'ON' : 'OFF'}`;
+      btnDevNoclip.classList.toggle('active', !!engine.player.noclip);
+    }
+    if (btnDevFullbright) {
+      btnDevFullbright.textContent = `💡 Visão Nítida: ${engine.player.devFullbright ? 'ON' : 'OFF'}`;
+      btnDevFullbright.classList.toggle('active', !!engine.player.devFullbright);
+    }
+    if (btnDevGhost) {
+      btnDevGhost.textContent = `🛡️ Mobs Ignoram: ${engine.player.devGhost ? 'ON' : 'OFF'}`;
+      btnDevGhost.classList.toggle('active', !!engine.player.devGhost);
+    }
+  }
+
+  function toggleDevPanel() {
+    if (!devPanel) return;
+    devModeUnlocked = true;
+    const willOpen = devPanel.classList.contains('hidden');
+    devPanel.classList.toggle('hidden');
+    if (btnDev) btnDev.classList.toggle('active', willOpen);
+    // Automatically enable crystal-clear vision & mob immunity when entering Dev Mode (and restore when closing!)
+    engine.player.devFullbright = willOpen;
+    engine.player.devGhost = willOpen;
+    if (!willOpen && engine.player.noclip) {
+      engine.player.noclip = false;
+      engine.player.vy = 0;
+    }
+    updateDevPanelUI();
+    showSubtitle(willOpen
+      ? '🛠️ Modo Desenvolvedor ATIVO: Visão nítida ligada e mobs ignoram você!'
+      : '🛠️ Modo Desenvolvedor fechado (iluminação e IA dos mobs restauradas).'
+    );
+    if (willOpen && document.pointerLockElement) document.exitPointerLock();
+  }
+
+  function toggleNoclip() {
+    engine.player.noclip = !engine.player.noclip;
+    engine.player.vy = 0;
+    updateDevPanelUI();
+    showSubtitle(engine.player.noclip
+      ? '👻 Modo Desenvolvedor: NOCLIP ATIVADO (atravesse paredes, Espaço sobe, C/Ctrl desce)!'
+      : '🚶 Noclip desativado (colisões e gravidade restauradas).'
+    );
+  }
+
+  function devSkipOneDay() {
+    vitals.dayCount++;
+    if (!vitals.showeredToday) vitals.daysWithoutShower++;
+    vitals.showeredToday = false;
+    if (exterior && exterior.advanceDay) exterior.advanceDay();
+    updateVitalsAndInventoryUI();
+    updateDevPanelUI();
+    if (exterior && exterior.state && exterior.state.scarecrow && exterior.state.scarecrow.phase === 1) {
+      showSubtitle(`⏭️ [DEV] Avançado para o Dia ${vitals.dayCount}!`);
+    }
+  }
+
+  if (btnDev) btnDev.addEventListener('click', toggleDevPanel);
+  if (btnDevClose) btnDevClose.addEventListener('click', toggleDevPanel);
+  if (btnDevNoclip) btnDevNoclip.addEventListener('click', toggleNoclip);
+  if (btnDevFullbright) btnDevFullbright.addEventListener('click', () => {
+    engine.player.devFullbright = !engine.player.devFullbright;
+    updateDevPanelUI();
+  });
+  if (btnDevGhost) btnDevGhost.addEventListener('click', () => {
+    engine.player.devGhost = !engine.player.devGhost;
+    updateDevPanelUI();
+  });
+  if (btnDevDayNight) btnDevDayNight.addEventListener('click', () => { toggleDayNight(false); updateDevPanelUI(); });
+  if (btnDevNextDay) btnDevNextDay.addEventListener('click', devSkipOneDay);
+  if (btnDevWater) btnDevWater.addEventListener('click', () => {
+    if (exterior && exterior.waterScarecrow) exterior.waterScarecrow();
+    updateDevPanelUI();
+  });
+  if (btnDevScNext) btnDevScNext.addEventListener('click', () => {
+    if (exterior && exterior.setScarecrowPhase) {
+      const sc = exterior.state.scarecrow;
+      const next = sc.awake ? 1 : (sc.phase === 1 ? 2 : 4);
+      exterior.setScarecrowPhase(next);
+      showSubtitle(next === 4
+        ? '🎃 [DEV] Espantalho na FASE 4! Só ficou o crucifixo nos fundos e ele está andando!'
+        : (next === 2 ? '🥀 [DEV] Espantalho na Fase 2 (Seco).' : '🌱 [DEV] Espantalho resetado para Fase 1 (Saudável).')
+      );
+      updateDevPanelUI();
+    }
+  });
+  if (btnDevMaxPower) btnDevMaxPower.addEventListener('click', () => {
+    exterior.state.energy = exterior.state.maxEnergy;
+    exterior.state.fuel = 100;
+    exterior.state.powerOn = true;
+    exterior.state.hospitalFuel = 100;
+    exterior.state.hospitalPowerOn = true;
+    house.setPower(true);
+    vitals.health = vitals.maxHealth;
+    vitals.hunger = 100;
+    vitals.thirst = 100;
+    vitals.battery = 100;
+    updateVitalsAndInventoryUI();
+    showSubtitle('⚡ [DEV] Geradores da Casa e HGP, Lanterna e Vida em 100%!');
+  });
+  const bindTp = (id, x, y, z, yaw, msg) => {
+    const el = document.getElementById(id);
+    if (el) el.addEventListener('click', () => {
+      engine.player.x = x; engine.player.y = y; engine.player.z = z; engine.player.yaw = yaw; engine.player.vy = 0;
+      showSubtitle(`📍 [DEV] Teleportado: ${msg}`);
+    });
+  };
+  bindTp('dev-tp-scarecrow', 3.2, 0.0, -10.5, 0.0, 'Fundos da Casa (Espantalho)');
+  bindTp('dev-tp-house',     0.0, 0.0,   1.5, Math.PI, 'Corredor da Casa');
+  bindTp('dev-tp-hgp',       0.0, 0.0,  31.5, Math.PI, 'Entrada do Hospital HGP');
+  bindTp('dev-tp-hgp4',      0.0, 10.8, 45.5, Math.PI, '4º Andar do Hospital HGP');
 
   window.addEventListener('keyup', (e) => {
     keys[e.key.toLowerCase()] = false;
@@ -2042,21 +2184,37 @@ Data do último backup: 14/11/2009
           let mx = fx * fwdInput + rx * strafeInput;
           let mz = fz * fwdInput + rz * strafeInput;
           const len = Math.hypot(mx, mz) || 1;
-          const speed = (keys['shift'] ? 4.2 : 2.75) * (engine.player.crouch ? 0.6 : 1.0);
+          const speed = engine.player.noclip
+            ? (keys['shift'] ? 10.5 : 5.6)
+            : (keys['shift'] ? 4.2 : 2.75) * (engine.player.crouch ? 0.6 : 1.0);
           mx = (mx / len) * speed * dt;
           mz = (mz / len) * speed * dt;
 
           engine.movePlayer(mx, mz);
 
-          engine.bobPhase += dt * (keys['shift'] ? 12 : 8.5);
-          stepAccum += dt * (keys['shift'] ? 2.5 : 1.8);
-          if (stepAccum >= 0.85) {
-            stepAccum = 0;
-            const room = getCurrentRoom();
-            Sound.playFootstep(room ? room.floor : 'wood');
+          if (!engine.player.noclip) {
+            engine.bobPhase += dt * (keys['shift'] ? 12 : 8.5);
+            stepAccum += dt * (keys['shift'] ? 2.5 : 1.8);
+            if (stepAccum >= 0.85) {
+              stepAccum = 0;
+              const room = getCurrentRoom();
+              Sound.playFootstep(room ? room.floor : 'wood');
+            }
           }
         }
 
+        // Developer Mode Noclip 3D free-flight (W/S flies along camera pitch too, Space rises, Q/C/Z/Ctrl/Alt descends!)
+        if (engine.player.noclip) {
+          const vSpd = keys['shift'] ? 9.5 : 5.4;
+          if (fwdInput !== 0) {
+            engine.player.y += Math.sin(engine.player.pitch || 0) * fwdInput * vSpd * dt;
+          }
+          if (keys[' ']) engine.player.y += vSpd * dt;
+          if (keys['c'] || keys['q'] || keys['z'] || keys['control'] || keys['alt']) {
+            engine.player.y -= vSpd * dt;
+          }
+          engine.player.vy = 0;
+        } else {
         // Real continuous vertical physics, discrete stair steps & gravity across House, Basement Stairs, Yard & Hospital!
         const px = engine.player.x, py = engine.player.y, pz = engine.player.z;
         let floorY = 0.0;
@@ -2114,6 +2272,7 @@ Data do último backup: 14/11/2009
         // Keep mid-stairwell body inside stair rails when descending open stairwell
         if (house.state.trapdoorOpen && engine.player.y < -0.35 && engine.player.y > -2.85 && pz >= -0.08 && pz <= 2.22) {
           engine.player.x = clamp(engine.player.x, -0.44, 0.44);
+        }
         }
       }
     }

@@ -26,6 +26,16 @@
       cameras: [],
       hospitalMonster: null,
       hospitalLights: [],
+      scarecrow: {
+        phase: 1,
+        wateredToday: false,
+        dryDays: 0,
+        awake: false,
+        mode: 'stalk',
+        attackCooldown: 0,
+        patrolIdx: 0
+      },
+      scarecrowActor: null,
       monsterState: {
         mode: 'feed',
         aiState: 'feed',
@@ -1083,49 +1093,23 @@
     const matoPatchLow  = makeMatoPatchMesh(14, 0.65, 0.28, 0.55, 1.1);
     const matoPatchTall = makeMatoPatchMesh(18, 0.82, 0.45, 0.96, 2.7);
 
-    // Sculpted 3D Organic Shrub / Bush (clustered organic leaf lobes + woody stems + 3D weed skirt)
+    // Realistic 3D Bush ('arbusto.glb' via FoliageFactory, preserving key interactable & colliders!)
     function buildSculptedBush(bx, bz, sc = 1.0, rotY = 0, opts = {}) {
       const root = engine.addNode({ pos: [bx, -0.075, bz], rot: [0, rotY, 0] });
-      const col = opts.tint || [0.76, 0.92, 0.72];
+      const col = opts.tint || [0.88, 0.96, 0.86];
       const interact = opts.interactable || null;
 
-      // Woody inner branches
-      [[-0.12, 0.25], [0.14, -0.22], [0.02, 0.08]].forEach(([dx, dz]) => {
-        engine.addNode({
-          pos: [dx * sc, 0.22 * sc, dz * sc],
-          rot: [dz * 0.6, 0, -dx * 0.6],
-          mesh: engine.cylinder(0.025 * sc, 0.045 * sc, 0.45 * sc, 6),
-          tex: 'treeBark'
-        }, root);
-      });
-
-      // Asymmetric layered foliage leaf lobes (never square boxes!)
-      [
-        [0, 0.48, 0, 1.05, 0.88, 1.02, lobeMeshA],
-        [-0.36, 0.34, 0.18, 0.78, 0.72, 0.82, lobeMeshB],
-        [ 0.38, 0.36, -0.14, 0.82, 0.74, 0.78, lobeMeshB],
-        [ 0.06, 0.38, -0.34, 0.76, 0.70, 0.76, lobeMeshA],
-        [-0.08, 0.68, 0.10, 0.72, 0.66, 0.72, lobeMeshB]
-      ].forEach(([lx, ly, lz, sx, sy, sz, mesh]) => {
-        engine.addNode({
-          pos: [lx * sc, ly * sc, lz * sc],
-          scale: [sx * sc, sy * sc, sz * sc],
-          mesh,
-          tex: 'foliageLeaf',
+      if (global.FoliageFactory && global.FoliageFactory.spawn) {
+        const bNode = global.FoliageFactory.spawn(engine, 'bush', {
+          pos: [0, 0, 0],
+          scale: [sc * 1.15, sc * 1.05, sc * 1.15],
           color: col,
-          interactable: interact
-        }, root);
-      });
-
-      // Splayed 3D wild grass & fern tufts around the base of the bush
-      engine.addNode({
-        pos: [0, 0, 0],
-        scale: [sc * 0.95, sc * 0.95, sc * 0.95],
-        mesh: matoPatchLow,
-        tex: 'matoBlades',
-        color: col,
-        doubleSided: true
-      }, root);
+          parent: root
+        });
+        if (interact) bNode.interactable = interact;
+      } else {
+        engine.addNode({ pos: [0, 0.48 * sc, 0], scale: [1.05 * sc, 0.88 * sc, 1.02 * sc], mesh: lobeMeshA, tex: 'foliageLeaf', color: col, interactable: interact }, root);
+      }
 
       if (opts.collide) {
         engine.addCollider(bx - 0.55 * sc, bx + 0.55 * sc, bz - 0.55 * sc, bz + 0.55 * sc, { minY: 0, maxY: 1.2 * sc, active: true });
@@ -1133,70 +1117,21 @@
       return root;
     }
 
-    // Realistic Multi-Limb 3D Tree (root buttresses, tapered gnarled trunk, spreading limbs, multi-lobe canopy & root mato)
-    function buildRealisticTree(tx, tz, s = 1.0, rotY = 0, tint = [0.74, 0.90, 0.70]) {
+    // Realistic 3D Tree ('arvore tipo1/2/3.glb' via FoliageFactory!)
+    function buildRealisticTree(tx, tz, s = 1.0, rotY = 0, tint = [0.86, 0.96, 0.84]) {
       const tr = engine.addNode({ pos: [tx, -0.075, tz], rot: [0, rotY, 0] });
-
-      // 4 flared root buttresses anchoring trunk cleanly into soil
-      for (let ri = 0; ri < 4; ri++) {
-        const ra = (ri / 4) * Math.PI * 2 + 0.35;
-        engine.addNode({
-          pos: [Math.cos(ra) * 0.22 * s, 0.24 * s, Math.sin(ra) * 0.22 * s],
-          rot: [Math.sin(ra) * 0.65, 0, -Math.cos(ra) * 0.65],
-          mesh: engine.cylinder(0.05 * s, 0.12 * s, 0.58 * s, 7),
-          tex: 'treeBark'
-        }, tr);
+      if (global.FoliageFactory && global.FoliageFactory.spawn) {
+        const idx = Math.abs(Math.round(tx * 3 + tz * 5)) % 3;
+        const key = idx === 0 ? 'tree1' : (idx === 1 ? 'tree2' : 'tree3');
+        global.FoliageFactory.spawn(engine, key, {
+          pos: [0, 0, 0],
+          scale: [s * 1.10, s * 1.08, s * 1.10],
+          color: tint,
+          parent: tr
+        });
+      } else {
+        engine.addNode({ pos: [0, 1.25 * s, 0], mesh: engine.cylinder(0.16 * s, 0.25 * s, 2.55 * s, 10), tex: 'treeBark' }, tr);
       }
-
-      // Main lower trunk + slightly tilted upper main stem
-      engine.addNode({ pos: [0, 1.25 * s, 0], mesh: engine.cylinder(0.16 * s, 0.25 * s, 2.55 * s, 10), tex: 'treeBark' }, tr);
-      engine.addNode({ pos: [0.08 * s, 2.95 * s, -0.04 * s], rot: [0.06, 0, -0.10], mesh: engine.cylinder(0.10 * s, 0.16 * s, 1.35 * s, 9), tex: 'treeBark' }, tr);
-
-      // 4 spreading primary branches & upper forks
-      const branches = [
-        [ 0.58, 3.05,  0.32,  0.38, -0.72, 1.55],
-        [-0.62, 2.90, -0.28, -0.32,  0.76, 1.50],
-        [-0.22, 3.25,  0.60,  0.74,  0.28, 1.40],
-        [ 0.24, 3.35, -0.58, -0.70, -0.24, 1.42]
-      ];
-      branches.forEach(([bx, by, bz, rx, rz, blen]) => {
-        engine.addNode({
-          pos: [bx * s, by * s, bz * s],
-          rot: [rx, 0, rz],
-          mesh: engine.cylinder(0.045 * s, 0.095 * s, blen * s, 7),
-          tex: 'treeBark'
-        }, tr);
-      });
-
-      // Volumetric multi-cluster leafy crown (7 overlapping organic lobes)
-      [
-        [ 0.10, 4.35,  0.00, 2.25, 1.75, 2.20, lobeMeshA],
-        [ 1.05, 3.65,  0.55, 1.75, 1.40, 1.70, lobeMeshB],
-        [-1.08, 3.55, -0.45, 1.78, 1.38, 1.72, lobeMeshA],
-        [-0.38, 3.85,  1.05, 1.68, 1.35, 1.65, lobeMeshB],
-        [ 0.42, 3.92, -1.02, 1.68, 1.32, 1.65, lobeMeshA],
-        [ 0.02, 4.95,  0.06, 1.55, 1.35, 1.50, lobeMeshB],
-        [-0.55, 3.20,  0.58, 1.30, 1.05, 1.25, lobeMeshA]
-      ].forEach(([cx, cy, cz, sx, sy, sz, mesh]) => {
-        engine.addNode({
-          pos: [cx * s, cy * s, cz * s],
-          scale: [sx * s, sy * s, sz * s],
-          mesh,
-          tex: 'foliageLeaf',
-          color: tint
-        }, tr);
-      });
-
-      // Dense ring of 3D wild grass / fern weeds at the tree roots
-      engine.addNode({
-        pos: [0, 0, 0],
-        scale: [1.15 * s, 1.0 * s, 1.15 * s],
-        mesh: matoPatchTall,
-        tex: 'matoBlades',
-        color: tint,
-        doubleSided: true
-      }, tr);
-
       engine.addCollider(tx - 0.30 * s, tx + 0.30 * s, tz - 0.30 * s, tz + 0.30 * s, { minY: 0, maxY: 3.0, active: true });
       return tr;
     }
@@ -1360,7 +1295,7 @@
       [-10.1,  8.0, 1.1, 0.5, true], [-10.2,  5.2, 1.2, 2.1, true], [-10.1,  2.2, 1.1, 4.2, false],
       [-10.2, -1.0, 1.2, 1.3, true], [-10.1, -4.4, 1.2, 3.4, true], [-10.2, -7.8, 1.1, 5.2, false],
       [-10.1,-11.2, 1.2, 0.8, true], [-8.2, -13.0, 1.2, 2.8, true], [-5.4, -13.1, 1.2, 4.7, true],
-      [-2.8, -13.0, 1.1, 1.6, false],[ 2.8, -13.0, 1.2, 3.2, true], [ 5.6, -13.1, 1.2, 0.3, true],
+      [-2.8, -13.0, 1.1, 1.6, false],[ 5.6, -13.1, 1.2, 0.3, true],
       [ 8.4, -13.0, 1.1, 2.4, false],[ 9.6, -10.8, 1.2, 4.9, true], [ 9.7,  -7.2, 1.1, 1.8, true],
       [ 9.6,  -3.8, 1.2, 3.5, true], [ 9.7,   0.0, 1.1, 0.6, false],[ 9.6,   3.6, 1.2, 2.9, true],
       [ 9.7,   7.2, 1.1, 5.4, true], [-6.8,   9.4, 1.1, 1.1, true], [-3.8,   9.4, 1.0, 3.3, false],
@@ -1374,17 +1309,132 @@
       [-12.2, 16.2, 1.5, 3.0, true],[ 12.8, -6.5, 1.4, 0.8, true],[ 13.4,  1.2, 1.5, 2.6, true],
       [ 12.5,  8.2, 1.4, 4.9, true],[ 13.2, 17.8, 1.5, 1.4, true]
     ].forEach(([mx, mz, msc, mrot, isTall], idx) => {
-      const shade = (idx % 3 === 0) ? [0.76, 0.92, 0.70] : ((idx % 2 === 0) ? [0.85, 0.96, 0.76] : [0.68, 0.86, 0.64]);
-      engine.addNode({
-        pos: [mx, -0.075, mz],
-        rot: [0, mrot, 0],
-        scale: [msc, msc, msc],
-        mesh: isTall ? matoPatchTall : matoPatchLow,
-        tex: 'matoBlades',
-        color: shade,
-        doubleSided: true
-      });
+      const shade = (idx % 3 === 0) ? [0.84, 0.96, 0.78] : ((idx % 2 === 0) ? [0.90, 0.98, 0.84] : [0.78, 0.92, 0.74]);
+      if (global.FoliageFactory && global.FoliageFactory.spawn) {
+        const ySc = isTall ? msc * 1.15 : msc * 0.82;
+        global.FoliageFactory.spawn(engine, 'grass', {
+          pos: [mx, -0.075, mz],
+          rot: [0, mrot, 0],
+          scale: [msc * 1.10, ySc, msc * 1.10],
+          color: shade
+        });
+      } else {
+        engine.addNode({
+          pos: [mx, -0.075, mz],
+          rot: [0, mrot, 0],
+          scale: [msc, msc, msc],
+          mesh: isTall ? matoPatchTall : matoPatchLow,
+          tex: 'matoBlades',
+          color: shade,
+          doubleSided: true
+        });
+      }
     });
+
+    // =========================================================================
+    // BACKYARD SCARECROW ('Espantalho' planted in dirt at rear of house: x=3.2, z=-12.85)
+    // Daily watering mechanic:
+    //   Phase 1 (Healthy) -> forget 1 day -> Phase 2 (Dry/Withered)
+    //   Phase 2 (Dry 1 day without watering) -> Phase 3 (Empty Crucifix) + Phase 4 Possessed Scarecrow walks!
+    // =========================================================================
+    const scX = 3.2, scZ = -12.85;
+    const scPlotInteract = {
+      getLabel: () => {
+        const sc = state.scarecrow;
+        if (sc.phase >= 3) return '✝️ Crucifixo Vazio — O Espantalho (Fase 4) se soltou!';
+        if (sc.phase === 2) return '🥀 Espantalho Seco (Fase 2) — Não tem mais como regar!';
+        return sc.wateredToday
+          ? '🌱 Espantalho Aguado Hoje (Volte amanhã para aguar novamente)'
+          : '💧 Aguar Espantalho nos Fundos (Regue todo dia para a planta não secar)';
+      },
+      onInteract: () => waterScarecrow()
+    };
+    const scStatic = (global.ScarecrowFactory && global.ScarecrowFactory.createStaticPhases)
+      ? global.ScarecrowFactory.createStaticPhases(engine, { pos: [scX, -0.075, scZ], rot: [0, 0, 0], interactable: scPlotInteract })
+      : null;
+    if (global.ScarecrowFactory && global.ScarecrowFactory.createPossessedScarecrow) {
+      state.scarecrowActor = global.ScarecrowFactory.createPossessedScarecrow(engine, {
+        pos: [scX, 0.0, scZ + 0.95],
+        rot: [0, 0, 0],
+        scale: 1.0,
+        visible: false
+      });
+    }
+    engine.addCollider(scX - 0.35, scX + 0.35, scZ - 0.35, scZ + 0.35, { minY: 0, maxY: 2.3, active: true });
+
+    function syncScarecrowVisuals() {
+      const sc = state.scarecrow;
+      if (scStatic) scStatic.setPhase(sc.phase);
+      if (state.scarecrowActor) {
+        setTreeVisible(state.scarecrowActor.root, sc.awake);
+      }
+    }
+
+    function waterScarecrow() {
+      const sc = state.scarecrow;
+      if (sc.phase >= 3) {
+        callbacks.onSubtitle && callbacks.onSubtitle('✝️ Tarde demais... Só ficou o crucifixo na terra! O Espantalho está andando por aí!');
+        return;
+      }
+      if (sc.phase === 2) {
+        callbacks.onSubtitle && callbacks.onSubtitle('🥀 A planta já secou por completo! Não é mais possível regar — amanhã o Espantalho vai se soltar!');
+        return;
+      }
+      if (sc.wateredToday) {
+        callbacks.onSubtitle && callbacks.onSubtitle('🌱 A terra já está molhada hoje. Volte amanhã para aguar novamente.');
+        return;
+      }
+      sc.wateredToday = true;
+      syncScarecrowVisuals();
+      if (global.SoundEngine.playDrinkWater) global.SoundEngine.playDrinkWater();
+      callbacks.onSubtitle && callbacks.onSubtitle('💧 Você aguou o Espantalho nos fundos! Lembre-se de aguar todos os dias.');
+    }
+
+    function setScarecrowPhase(ph) {
+      const sc = state.scarecrow;
+      const target = Math.max(1, Math.min(4, ph));
+      if (target <= 2) {
+        sc.phase = target;
+        sc.awake = false;
+        sc.wateredToday = false;
+        sc.dryDays = target === 2 ? 1 : 0;
+      } else {
+        sc.phase = 3;
+        sc.awake = true;
+        sc.dryDays = 2;
+        if (state.scarecrowActor) {
+          state.scarecrowActor.root.pos = [scX, 0.0, scZ + 1.05];
+        }
+      }
+      syncScarecrowVisuals();
+    }
+
+    function advanceDay() {
+      const sc = state.scarecrow;
+      if (sc.phase === 1) {
+        if (!sc.wateredToday) {
+          sc.phase = 2;
+          sc.dryDays = 1;
+          syncScarecrowVisuals();
+          callbacks.onSubtitle && callbacks.onSubtitle('🥀 Você não aguou o Espantalho ontem! A planta secou (Fase 2) — regue hoje ou amanhã ele se solta!');
+        } else {
+          sc.wateredToday = false;
+          syncScarecrowVisuals();
+        }
+      } else if (sc.phase === 2) {
+        sc.phase = 3;
+        sc.dryDays = 2;
+        sc.awake = true;
+        if (state.scarecrowActor) {
+          state.scarecrowActor.root.pos = [scX, 0.0, scZ + 1.05];
+          state.scarecrowActor.root.rot[1] = 0;
+        }
+        syncScarecrowVisuals();
+        if (global.SoundEngine.playMonsterSound) global.SoundEngine.playMonsterSound('notice');
+        callbacks.onSubtitle && callbacks.onSubtitle('✝️😱 A planta ficou seca por um dia inteiro! Só restou o crucifixo nos fundos — O ESPANTALHO (FASE 4) COMEÇOU A ANDAR!');
+      }
+    }
+    syncScarecrowVisuals();
 
     // Real 3D Car (CarModelAsset) parked off the dirt road, rear 3/4 to house, headlights aimed at road/bush!
     const carRoot = engine.addNode({ pos: [-2.55, -0.075, 16.5], rot: [0, Math.PI + 0.42, 0], dynamic: true });
@@ -1905,16 +1955,21 @@
       };
       shapeFn(pNode, partInteract);
     }
-    // 1. Gear 1 in a bush/mato near the house ([-6.0, 0.16, 10.2])
-    spawnElevatorPart('gear1', '⚙ Pegar Engrenagem 1 (No Mato Perto da Casa)', -6.0, 0.16, 10.2, (p, inter) => {
-      engine.addNode({ pos: [0, 0, 0], rot: [Math.PI * 0.45, 0, 0], mesh: engine.torus(0.11, 0.032, 12, 8), tex: 'mechGearTex', color: [0.75, 0.78, 0.80], interactable: inter }, p);
-      wBox(0, 0, 0, 0.24, 0.04, 0.06, 'mechGearTex', { parent: p, interactable: inter });
-      wBox(0, 0, 0, 0.06, 0.04, 0.24, 'mechGearTex', { parent: p, interactable: inter });
+    // 1. Gear 1 ('engrenagem.glb') in a bush/mato near the house ([-6.0, 0.02, 10.2])
+    spawnElevatorPart('gear1', '⚙ Pegar Engrenagem 1 (No Mato Perto da Casa)', -6.0, 0.02, 10.2, (p, inter) => {
+      if (global.PartsFactory && global.PartsFactory.spawn) {
+        global.PartsFactory.spawn(engine, 'gear', { pos: [0, 0.04, 0], rot: [0.22, 0.4, 0], scale: 1.0, parent: p, interactable: inter });
+      } else {
+        engine.addNode({ pos: [0, 0.14, 0], rot: [Math.PI * 0.45, 0, 0], mesh: engine.torus(0.11, 0.032, 12, 8), tex: 'mechGearTex', color: [0.75, 0.78, 0.80], interactable: inter }, p);
+      }
     });
-    // 2. Wiring ('Fiação') on the ground along the side ('lateral') of the house ([-8.5, 0.05, 1.8])
-    spawnElevatorPart('wiring', '🔌 Pegar Fiação Elétrica (Lateral da Casa)', -8.5, 0.05, 1.8, (p, inter) => {
-      engine.addNode({ pos: [0, 0, 0], mesh: engine.torus(0.14, 0.028, 18, 10), tex: 'mechWireTex', interactable: inter }, p);
-      engine.addNode({ pos: [0.02, 0.03, 0.01], mesh: engine.torus(0.12, 0.024, 16, 8), tex: 'batteryBlue', interactable: inter }, p);
+    // 2. Wiring ('fiação.glb') on the ground along the side ('lateral') of the house ([-8.5, 0.02, 1.8])
+    spawnElevatorPart('wiring', '🔌 Pegar Fiação Elétrica (Lateral da Casa)', -8.5, 0.02, 1.8, (p, inter) => {
+      if (global.PartsFactory && global.PartsFactory.spawn) {
+        global.PartsFactory.spawn(engine, 'wiring', { pos: [0, 0.02, 0], rot: [0, 0.5, 0], scale: 1.0, parent: p, interactable: inter });
+      } else {
+        engine.addNode({ pos: [0, 0.03, 0], mesh: engine.torus(0.14, 0.028, 18, 10), tex: 'mechWireTex', interactable: inter }, p);
+      }
     });
     // 3. Spring ('Mola') on the ground near the Guarita ([-1.75, 0.06, 26.8])
     spawnElevatorPart('spring', '🌀 Pegar Mola de Aço (Perto da Guarita)', -1.75, 0.06, 26.8, (p, inter) => {
@@ -1922,11 +1977,13 @@
         engine.addNode({ pos: [0, si * 0.035, 0], rot: [0.14, 0, 0], mesh: engine.torus(0.065, 0.014, 14, 8), tex: 'chromePolished', interactable: inter }, p);
       }
     });
-    // 4. Gear 2 inside 1st-floor Hospital Ward Bed ('Leito') ([9.25, 0.72, 39.2])
-    spawnElevatorPart('gear2', '⚙ Pegar Engrenagem 2 (Sobre o Leito do Hospital)', 9.25, 0.72, 39.2, (p, inter) => {
-      engine.addNode({ pos: [0, 0, 0], mesh: engine.torus(0.11, 0.032, 12, 8), tex: 'mechGearTex', color: [0.78, 0.80, 0.82], interactable: inter }, p);
-      wBox(0, 0, 0, 0.24, 0.04, 0.06, 'mechGearTex', { parent: p, interactable: inter });
-      wBox(0, 0, 0, 0.06, 0.04, 0.24, 'mechGearTex', { parent: p, interactable: inter });
+    // 4. Gear 2 ('engrenagem.glb') inside 1st-floor Hospital Ward Bed ('Leito') ([9.25, 0.65, 39.2])
+    spawnElevatorPart('gear2', '⚙ Pegar Engrenagem 2 (Sobre o Leito do Hospital)', 9.25, 0.65, 39.2, (p, inter) => {
+      if (global.PartsFactory && global.PartsFactory.spawn) {
+        global.PartsFactory.spawn(engine, 'gear', { pos: [0, 0.02, 0], rot: [0, 0.8, 0], scale: 1.0, parent: p, interactable: inter });
+      } else {
+        engine.addNode({ pos: [0, 0.07, 0], mesh: engine.torus(0.11, 0.032, 12, 8), tex: 'mechGearTex', color: [0.78, 0.80, 0.82], interactable: inter }, p);
+      }
     });
 
     // --- EXTRA SCAVENGED BATTERIES (RED PRO 250W & BLUE MAX 500W) & EXTRA HOSPITAL FOOD ---
@@ -2379,7 +2436,18 @@
     spawnVictimBody( 6.45, 0,       41.4,  1.85, 'victim_ward');    // Patient curled in cream coat on Floor 1 Ward
     spawnVictimBody( 2.40, FH,      44.2,  2.15, 'victim_floor2');  // Bearded HGP Doctor in white lab coat (Floor 2)
     spawnVictimBody(-2.80, FH * 2,  46.8, -0.75, 'victim_floor3');  // Paramedic in red jacket & cap (Floor 3)
-    spawnVictimBody( 0.00, f4Y,     50.8,  0.35, 'victim_floor4');  // Clean-shaven civilian victim being eaten (Floor 4)
+    // Devoured Doctor Corpse sprawled dead flat on Floor 4 right beneath the feeding monster!
+    let floor4DoctorCorpse = null;
+    if (global.DoctorCorpseFactory && global.DoctorCorpseFactory.spawn) {
+      floor4DoctorCorpse = global.DoctorCorpseFactory.spawn(engine, {
+        pos: [-0.45, f4Y, 50.65],
+        rot: [0, 0.45, 0],
+        scale: [1, 1, 1]
+      });
+      spawnBloodPuddle(-0.45, f4Y, 50.65, 1.15, 0.95, 5.7);
+    } else {
+      spawnVictimBody(0.00, f4Y, 50.8, 0.35, 'victim_floor4');
+    }
 
     [
       [0.6, 0, 40.2, 0.58, 0.72, 1.3], [-0.4, 0, 44.5, 0.48, 0.85, 2.4],
@@ -2586,7 +2654,7 @@
       // Walkable 4-Story Interior & Switchback Emergency Fire-Escape Staircases (unified with main.js via getSupportY!)
       const px = engine.player.x, pz = engine.player.z;
       let py = engine.player.y;
-      if (py > -1.5 && pz >= 33.0 && !(engine.player.vy > 0.5)) {
+      if (py > -1.5 && pz >= 33.0 && !(engine.player.vy > 0.5) && !engine.player.noclip) {
         const supY = getSupportY(px, py, pz);
         if (supY > py && (supY - py) <= 0.65) {
           engine.player.y += (supY - py) * Math.min(1, clDt * 26);
@@ -2931,11 +2999,12 @@
           ms.soundTimer = Math.max(0, ms.soundTimer - clDt);
           if (ms.soundTimer <= 0) ms.soundTarget = null;
         }
-        const playerInsideHospital = (px >= -10.85 && px <= 10.85 && pz >= 33.42 && pz <= 56.35 && py >= -0.2);
+        const devIgnoreMobs = !!engine.player.devGhost;
+        const playerInsideHospital = !devIgnoreMobs && (px >= -10.85 && px <= 10.85 && pz >= 33.42 && pz <= 56.35 && py >= -0.2);
 
-        const smelly = !!(loadInfo && loadInfo.unwashed);
+        const smelly = !devIgnoreMobs && !!(loadInfo && loadInfo.unwashed);
         // As soon as anyone reaches Floor 4 (py >= 9.4) or smells unwashed >1 day, creature notices!
-        if (!ms.hasNoticed && ((py >= 9.4 && pz >= 33.0) || smelly)) {
+        if (!devIgnoreMobs && !ms.hasNoticed && ((py >= 9.4 && pz >= 33.0) || smelly)) {
           ms.hasNoticed = true;
           if (global.SoundEngine.playMonsterSound) global.SoundEngine.playMonsterSound('notice');
           callbacks.onSubtitle && callbacks.onSubtitle(
@@ -2955,13 +3024,16 @@
             monsterSkinDt += clDt;
             if (monsterSkinDt >= 0.12) {
               state.hospitalMonster.update(monsterSkinDt, { mode: 'feed' });
+              if (floor4DoctorCorpse) floor4DoctorCorpse.update(monsterSkinDt, true);
               monsterSkinDt = 0;
             }
           } else {
             monsterSkinDt = 0;
             state.hospitalMonster.update(clDt, { mode: 'feed' });
+            if (floor4DoctorCorpse) floor4DoctorCorpse.update(clDt, true);
           }
         } else {
+          if (floor4DoctorCorpse) floor4DoctorCorpse.update(clDt, false);
           ms.chaseAge += clDt;
           // Check if player's flashlight beam hits head/upper torso WITHOUT being blocked by a wall or floor slab!
           let paralyzed = false;
@@ -3250,6 +3322,72 @@
           }
         }
       }
+
+      // --- PHASE 4 POSSESSED SCARECROW WALKING & STALKING AI (Backyard & Exterior Grounds!) ---
+      if (state.scarecrow.awake && state.scarecrowActor) {
+        const sc = state.scarecrow;
+        const sRoot = state.scarecrowActor.root;
+        if (sc.attackCooldown > 0) sc.attackCooldown = Math.max(0, sc.attackCooldown - clDt);
+
+        const sx = sRoot.pos[0], sz = sRoot.pos[2];
+        const playerInHouse = (px > -7.2 && px < 7.2 && pz > -8.2 && pz < 7.6 && py < 3.0);
+        const playerOutYard = !engine.player.devGhost && !playerInHouse && pz < 32.5 && py > -1.0;
+        const dToPl = Math.hypot(px - sx, pz - sz);
+
+        const scWaypoints = [
+          [ 3.2, -11.6], [-4.5, -11.6], [-9.0, -6.5], [-9.0,  3.5],
+          [-4.2,  10.8], [ 4.2,  10.8], [ 8.5,  3.5], [ 8.5, -6.5]
+        ];
+
+        let gx = sx, gz = sz;
+        if (playerOutYard && dToPl < 17.5) {
+          gx = px; gz = pz;
+          sc.mode = dToPl < 10.5 ? 'run' : 'stalk';
+        } else {
+          const wp = scWaypoints[sc.patrolIdx % scWaypoints.length];
+          gx = wp[0]; gz = wp[1];
+          sc.mode = 'stalk';
+          if (Math.hypot(gx - sx, gz - sz) < 1.1) {
+            sc.patrolIdx = (sc.patrolIdx + 1) % scWaypoints.length;
+          }
+        }
+
+        const dx = gx - sx, dz = gz - sz;
+        const dist = Math.hypot(dx, dz);
+        const spd = sc.mode === 'run' ? 3.55 : 1.75;
+        if (dist > 0.35) {
+          const step = Math.min(dist, spd * clDt);
+          let nx = sx + (dx / dist) * step;
+          let nz = sz + (dz / dist) * step;
+          // Steer cleanly around house exterior walls (x in [-7.55..7.55], z in [-8.55..7.85])
+          const inHouseBox = (tx, tz) => (tx > -7.55 && tx < 7.55 && tz > -8.55 && tz < 7.85);
+          if (inHouseBox(nx, nz)) {
+            if (!inHouseBox(nx, sz)) nz = sz;
+            else if (!inHouseBox(sx, nz)) nx = sx;
+            else {
+              // Slide laterally around the nearest house edge
+              nx = sx + (sx >= 0 ? 1 : -1) * step;
+              nz = sz + (sz >= 0 ? 1 : -1) * step;
+            }
+          }
+          sRoot.pos[0] = Math.max(-10.5, Math.min(10.5, nx));
+          sRoot.pos[1] = -0.04;
+          sRoot.pos[2] = Math.max(-12.6, Math.min(28.5, nz));
+          const targetYaw = Math.atan2(sRoot.pos[0] - sx || dx, sRoot.pos[2] - sz || dz);
+          let diff = targetYaw - sRoot.rot[1];
+          while (diff > Math.PI) diff -= Math.PI * 2;
+          while (diff < -Math.PI) diff += Math.PI * 2;
+          sRoot.rot[1] += diff * Math.min(1, clDt * 6.5);
+        }
+
+        state.scarecrowActor.update(clDt, { mode: sc.mode });
+
+        if (playerOutYard && dToPl < 1.2 && Math.abs(py) < 1.5 && sc.attackCooldown <= 0) {
+          sc.attackCooldown = 2.8;
+          if (global.SoundEngine.playMonsterSound) global.SoundEngine.playMonsterSound('bite');
+          callbacks.onMonsterHit && callbacks.onMonsterHit();
+        }
+      }
     }
 
     function dropHeldCan() {
@@ -3265,7 +3403,17 @@
       callbacks.onInventoryChanged && callbacks.onInventoryChanged();
     }
 
-    return { state, update, getSupportY, refuelGenerator: pourIntoGenerator, dropHeldCan, triggerSoundEvent };
+    return {
+      state,
+      update,
+      getSupportY,
+      refuelGenerator: pourIntoGenerator,
+      dropHeldCan,
+      triggerSoundEvent,
+      waterScarecrow,
+      advanceDay,
+      setScarecrowPhase
+    };
   }
 
   global.ExteriorBuilder = { buildCena2 };

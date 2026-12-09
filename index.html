@@ -45,6 +45,9 @@
         <button id="btn-sound" class="hud-btn" title="Ativar/silenciar áudio">
           🔊 Som
         </button>
+        <button id="btn-dev" class="hud-btn" title="Abrir/fechar Modo Desenvolvedor (Tecla F9)">
+          🛠️ Dev [F9]
+        </button>
         <button id="btn-lock" class="hud-btn" title="Travar cursor (modo FPS)">
           🎯 Modo FPS
         </button>
@@ -172,6 +175,32 @@
       </div>
     </footer>
 
+    <!-- Developer Mode Floating Panel (Toggle with F9 or HUD button) -->
+    <aside id="dev-panel" class="dev-panel hidden" aria-label="Modo Desenvolvedor">
+      <div class="dev-header">
+        <span>🛠️ MODO DESENVOLVEDOR</span>
+        <button id="dev-close" class="dev-close" title="Fechar [F9]">✕</button>
+      </div>
+      <div id="dev-status" class="dev-status">Dia 1 | Noite | Espantalho: Fase 1</div>
+      <div class="dev-grid">
+        <button id="dev-noclip" class="dev-btn">👻 Noclip [N]: OFF</button>
+        <button id="dev-fullbright" class="dev-btn">💡 Visão Nítida: OFF</button>
+        <button id="dev-ghost" class="dev-btn">🛡️ Mobs Ignoram: OFF</button>
+        <button id="dev-daynight" class="dev-btn">☀️ Alternar Dia/Noite</button>
+        <button id="dev-nextday" class="dev-btn">⏭️ Passar +1 Dia</button>
+        <button id="dev-water" class="dev-btn">💧 Aguar Espantalho</button>
+        <button id="dev-sc-next" class="dev-btn">🎃 Avançar Fase Espantalho</button>
+        <button id="dev-maxpower" class="dev-btn">⚡ Energia/Vida 100%</button>
+      </div>
+      <div class="dev-tp-row">
+        <button id="dev-tp-scarecrow" class="dev-tp-btn">📍 Fundos</button>
+        <button id="dev-tp-house" class="dev-tp-btn">🏠 Casa</button>
+        <button id="dev-tp-hgp" class="dev-tp-btn">🏥 HGP</button>
+        <button id="dev-tp-hgp4" class="dev-tp-btn">🩸 4º Andar</button>
+      </div>
+      <div class="dev-hint">Noclip ON: Olhe p/ baixo+W ou Q/C/Z/Ctrl desce • Espaço sobe • Shift rápido</div>
+    </aside>
+
     <!-- Modal Overlay (Peephole, Window Peek, Visitor Dialogue, Mirror, TV, Phone, Notes) -->
     <div id="modal-overlay" class="modal-overlay hidden" role="dialog" aria-modal="true">
       <div id="modal-card" class="modal-card">
@@ -195,6 +224,10 @@
   <script src="js/car_model.js"></script>
   <script src="js/potinho_model.js"></script>
   <script src="js/monster_model.js"></script>
+  <script src="js/foliage_models.js"></script>
+  <script src="js/scarecrow_model.js"></script>
+  <script src="js/parts_models.js"></script>
+  <script src="js/doctor_corpse_model.js"></script>
   <script src="js/corpse_model.js"></script>
   <script src="js/window_videos.js"></script>
   <script src="js/house.js"></script>

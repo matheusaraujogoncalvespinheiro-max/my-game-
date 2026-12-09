@@ -1102,6 +1102,11 @@
     }
 
     movePlayer(dx, dz) {
+      if (this.player.noclip) {
+        this.player.x += dx;
+        this.player.z += dz;
+        return;
+      }
       const r = this.player.radius;
       const py = this.player.y;
 
@@ -1457,6 +1462,13 @@
 
       const boost = this.worldMeta.ambientBoost || 0;
       const setLightingUniforms = (nightOverride) => {
+        if (this.player.devFullbright) {
+          gl.uniform3f(this.locs.uAmbient, 0.95, 0.96, 0.98);
+          gl.uniform3f(this.locs.uFogColor, 0.20, 0.24, 0.27);
+          gl.uniform1f(this.locs.uFogDensity, 0.0002);
+          gl.uniform1f(this.locs.uNightFactor, 0.0);
+          return;
+        }
         if (this.isNight) {
           gl.uniform3f(this.locs.uAmbient, 0.045 + boost * 0.5, 0.048 + boost * 0.5, 0.056 + boost * 0.6);
           gl.uniform3f(this.locs.uFogColor, 0.014, 0.016, 0.021);
