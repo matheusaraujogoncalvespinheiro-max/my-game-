@@ -544,6 +544,8 @@
       this.doubleSided = !!opts.doubleSided;
       this.dynamic = !!opts.dynamic;
       this.keepNode = !!opts.keepNode;
+      this.maxDrawDist = opts.maxDrawDist || 0;
+      this.skipSecondaryPass = !!opts.skipSecondaryPass;
       this.interactable = opts.interactable || null;
       this.children = [];
       this.parent = null;
@@ -1228,8 +1230,10 @@
 
     _collectVisible(node, camPos, maxDist, out) {
       if (!node.visible) return;
+      if (this._isSecondaryPass && node.skipSecondaryPass) return;
       if (node.mesh && !node.noDraw && !(this._skipTexKey && node.tex === this._skipTexKey)) {
-        if (this._isSphereInFrustum(node.worldCenter[0], node.worldCenter[1], node.worldCenter[2], node.worldRadius || 1.0, camPos, maxDist)) {
+        const limDist = (node.maxDrawDist && node.maxDrawDist < maxDist) ? node.maxDrawDist : maxDist;
+        if (this._isSphereInFrustum(node.worldCenter[0], node.worldCenter[1], node.worldCenter[2], node.worldRadius || 1.0, camPos, limDist)) {
           out.push(node);
         }
       }
@@ -1523,7 +1527,9 @@
         gl.uniform1f(this.locs.uNightFactor, 0.0);
         gl.uniform1f(this.locs.uNightVision, 1.0);
         this._skipTexKey = this.cctvMonitor.texKey;
+        this._isSecondaryPass = true;
         this._drawPass(cProj, cView, cam.pos, 42.0);
+        this._isSecondaryPass = false;
         this._skipTexKey = null;
         gl.uniform1f(this.locs.uNightVision, 0.0);
         gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -1592,8 +1598,9 @@
           gl.uniformMatrix4fv(this.locs.uView, false, mView);
           gl.uniform3fv(this.locs.uCamPos, eyeRef);
           setLightingUniforms(0.0);
-
+          this._isSecondaryPass = true;
           this._drawPass(mProj, mView, eyeRef, farDist);
+          this._isSecondaryPass = false;
 
           gl.bindFramebuffer(gl.FRAMEBUFFER, null);
           m.node.visible = true;

@@ -1603,12 +1603,25 @@
     let guaritaCurtainClosedProg = 0;
     let guaritaLeftTriggered = false;
 
-    // 3D Guard NPC standing INSIDE the Guarita peeking forward through the open window (NO guard sitting at the gate/door!)
+    // 3D Rigged Security Guard ('segurança.glb') SEATED cleanly behind the Guarita desk facing out the window (-Z)!
     let guaritaGuardChar = null;
-    if (global.CharacterFactory) {
+    let guardTalking = false;
+    // Wooden guard chair inside the Guarita directly under the seated security guard
+    wBox(-3.30, 0.48, 27.52, 0.48, 0.05, 0.46, 'woodFurniture');
+    wBox(-3.30, 0.78, 27.73, 0.48, 0.56, 0.05, 'woodFurniture');
+    [[-3.50, 27.33], [-3.10, 27.33], [-3.50, 27.71], [-3.10, 27.71]].forEach(([lx, lz]) => {
+      wBox(lx, 0.24, lz, 0.05, 0.48, 0.05, 'woodFurniture');
+    });
+    if (global.PropsFactory && global.PropsFactory.createSecurityGuard) {
+      guaritaGuardChar = global.PropsFactory.createSecurityGuard(engine, {
+        pos: [-3.30, -0.22, 27.46],
+        rot: [0, Math.PI, 0], // faces -Z straight out the Guarita front window toward the player!
+        visible: true
+      });
+    } else if (global.CharacterFactory) {
       guaritaGuardChar = global.CharacterFactory.createCharacter(engine, 'rafael', {
         pos: [-3.30, -0.02, 27.08],
-        rot: [0, 0, 0], // faces -Z right out the front window!
+        rot: [0, 0, 0],
         visible: true
       });
       guaritaGuardChar.root.rot[0] = -0.07;
@@ -1939,8 +1952,10 @@
     engine.addCollider(-17.3, -12.3, 37.6, 41.4, { minY: 0, maxY: 3.2, active: true });
 
     // --- 4 ELEVATOR REPAIR PARTS (2 Engrenagens, 1 Fiação, 1 Mola) ---
+    const elevatorPartNodes = {};
     function spawnElevatorPart(partKey, label, x, y, z, shapeFn) {
       const pNode = engine.addNode({ pos: [x, y, z], dynamic: true });
+      elevatorPartNodes[partKey] = pNode;
       const partInteract = {
         getLabel: () => label,
         onInteract: () => {
@@ -2026,16 +2041,13 @@
     spawnHospitalFood(-4.2, FH * 2 + 0.84, 41.2, '🥪 Pegar Alimento de Emergência (3º Andar HGP)');
 
     // --- 1. ABANDONED HOSPITAL FLOOR 1: Recepção em Ruínas, Consultórios & Enfermaria ---
-    wBox(0, 0.55, 39.2, 3.0, 1.10, 0.72, 'abandonedHospWall', { color: [0.74, 0.78, 0.76], uvScale: [2, 1], collide: true });
-    wBox(0, 1.12, 39.2, 3.12, 0.06, 0.82, 'woodFurniture', { color: [0.28, 0.22, 0.18] });
-    // Shattered reception partition frame + crooked CRT monitors + scattered patient charts
-    wBox(-1.35, 1.56, 38.86, 0.06, 0.82, 0.06, 'chromePolished');
-    wBox( 1.35, 1.56, 38.86, 0.06, 0.82, 0.06, 'chromePolished');
-    wBox(0,     1.96, 38.86, 2.76, 0.06, 0.06, 'chromePolished');
-    wBox(-0.75, 1.38, 39.22, 0.46, 0.38, 0.36, 'metal', { color: [0.16, 0.18, 0.19], rot: [0, 0.22, 0] });
-    wBox(-0.75, 1.38, 39.03, 0.38, 0.28, 0.02, 'lampGlow', { color: [0.16, 0.32, 0.28], emissive: 0.08, rot: [0, 0.22, 0] });
-    wBox( 0.52, 1.17, 39.18, 0.28, 0.02, 0.36, 'paper', { rot: [0, -0.35, 0] });
-    wBox( 0.85, 1.18, 39.28, 0.24, 0.02, 0.32, 'paper', { rot: [0, 0.42, 0] });
+    if (global.PropsFactory && global.PropsFactory.spawnReceptionDesk) {
+      global.PropsFactory.spawnReceptionDesk(engine, { pos: [0, 0.0, 39.2], rot: [0, Math.PI, 0] });
+      engine.addCollider(-1.58, 1.58, 38.80, 39.60, { minY: 0, maxY: 1.28, active: true });
+    } else {
+      wBox(0, 0.55, 39.2, 3.0, 1.10, 0.72, 'abandonedHospWall', { color: [0.74, 0.78, 0.76], uvScale: [2, 1], collide: true });
+      wBox(0, 1.12, 39.2, 3.12, 0.06, 0.82, 'woodFurniture', { color: [0.28, 0.22, 0.18] });
+    }
     // Fallen clipboards/files across Floor 1 Lobby floor
     wBox(-0.85, 0.02, 36.2, 0.28, 0.015, 0.36, 'paper', { rot: [0, 0.48, 0] });
     wBox( 0.62, 0.02, 37.9, 0.24, 0.015, 0.32, 'paper', { rot: [0, -0.72, 0] });
@@ -2133,53 +2145,401 @@
       wBox(bx + 0.57, 1.24, bz - 0.58, 0.02, 0.16, 0.18, 'lampGlow', { color: bi === 1 ? [1.0, 0.22, 0.18] : [0.28, 0.78, 0.52], emissive: 0.42 });
     });
 
-    // --- WAY 1: HOSPITAL ELEVATOR SHAFT + ANIMATED CAB (x in [-10.8..-7.2], z in [48.6..51.6]) ---
-    // Shaft walls closing West, North, South of Elevator leaving East doorway [z=49.3..50.9] open!
-    wBox(-10.7, hTotalH * 0.5, 50.1, 0.16, hTotalH, 3.0, 'elevatorMetal', { collide: true });
-    wBox(-9.0,  hTotalH * 0.5, 48.65, 3.4, hTotalH, 0.16, 'elevatorMetal', { collide: true });
-    wBox(-9.0,  hTotalH * 0.5, 51.55, 3.4, hTotalH, 0.16, 'elevatorMetal', { collide: true });
+    // --- WAY 1: HOSPITAL ELEVATOR SHAFT (5 FLOORS: S, T, 1, 2, 3) + REAL 3D CALL & CAB BUTTONS ---
+    const ELEV_FLOORS = [
+      { fl: -1, code: 'S', name: 'Subsolo (Necrotério / Caldeiras)' },
+      { fl:  0, code: 'T', name: 'Térreo (Recepção)' },
+      { fl:  1, code: '1', name: '1º Andar (Enfermaria)' },
+      { fl:  2, code: '2', name: '2º Andar (Ala Psiquiátrica)' },
+      { fl:  3, code: '3', name: '3º Andar (Centro Cirúrgico)' }
+    ];
+    const shaftTotalH = hTotalH + FH;
+    const shaftMidY = (hTotalH - FH) * 0.5;
+    // Shaft walls closing West, North, South of Elevator from Subsolo (-3.6m) to Roof (+14.4m)
+    wBox(-10.7, shaftMidY, 50.1, 0.16, shaftTotalH, 3.0, 'elevatorMetal', { collide: true });
+    wBox(-9.0,  shaftMidY, 48.65, 3.4, shaftTotalH, 0.16, 'elevatorMetal', { collide: true });
+    wBox(-9.0,  shaftMidY, 51.55, 3.4, shaftTotalH, 0.16, 'elevatorMetal', { collide: true });
 
-    const elevatorInteract = {
-      getLabel: () => {
-        const p = state.elevatorParts;
+    function isElevatorReady() {
+      const p = state.elevatorParts;
+      return !!(p.gear1 && p.gear2 && p.spring && p.wiring && state.hospitalPowerOn);
+    }
+    function notifyElevatorNotReady() {
+      const p = state.elevatorParts;
+      if (!p.gear1 || !p.gear2 || !p.spring || !p.wiring) {
         const nGears = (p.gear1 ? 1 : 0) + (p.gear2 ? 1 : 0);
-        const ready = p.gear1 && p.gear2 && p.spring && p.wiring && state.hospitalPowerOn;
-        if (!ready) {
-          return `🛗 Elevador Quebrado [Engrenagens ${nGears}/2 | Mola ${p.spring?1:0}/1 | Fiação ${p.wiring?1:0}/1 | Gerador HGP: ${state.hospitalPowerOn?'ON':'OFF'}]`;
-        }
-        return `🛗 Elevador (Andar ${state.elevatorFloor + 1}) — Escolher Andar`;
-      },
-      onInteract: () => {
-        const p = state.elevatorParts;
-        if (!p.gear1 || !p.gear2 || !p.spring || !p.wiring) {
-          const nGears = (p.gear1 ? 1 : 0) + (p.gear2 ? 1 : 0);
-          callbacks.onSubtitle && callbacks.onSubtitle(
-            `🔧 Elevador inoperante! Faltam peças: Engrenagens (${nGears}/2), Mola (${p.spring?1:0}/1), Fiação (${p.wiring?1:0}/1).`
-          );
+        callbacks.onSubtitle && callbacks.onSubtitle(
+          `🔧 Elevador inoperante! Faltam peças: Engrenagens (${nGears}/2), Mola (${p.spring?1:0}/1), Fiação (${p.wiring?1:0}/1).`
+        );
+        return false;
+      }
+      if (!state.hospitalPowerOn) {
+        callbacks.onSubtitle && callbacks.onSubtitle('⚡ Peças instaladas! Agora abasteça o Gerador Gigante do lado de fora do HGP com gasolina!');
+        return false;
+      }
+      return true;
+    }
+
+    // Rusty weathered steel panel texture + vintage oxidized elevator button textures ('S', 'T', '1', '2', '3', 'UP', 'DN')!
+    {
+      const pc = document.createElement('canvas');
+      pc.width = 128; pc.height = 512;
+      const pg = pc.getContext('2d');
+      pg.fillStyle = '#3a342e';
+      pg.fillRect(0, 0, 128, 512);
+      // Brushed metal streaks + rust patches around borders & screws
+      for (let y = 0; y < 512; y += 3) {
+        pg.fillStyle = (y % 6 === 0) ? 'rgba(88,76,64,0.22)' : 'rgba(22,18,15,0.18)';
+        pg.fillRect(0, y, 128, 2);
+      }
+      const rustSpots = [[14,24,26],[110,60,22],[20,180,32],[106,250,28],[18,360,30],[108,465,34],[64,492,28],[60,18,22]];
+      rustSpots.forEach(([rx, ry, rr]) => {
+        const gr = pg.createRadialGradient(rx, ry, 2, rx, ry, rr);
+        gr.addColorStop(0, 'rgba(118,52,22,0.85)');
+        gr.addColorStop(0.55, 'rgba(86,38,16,0.52)');
+        gr.addColorStop(1, 'rgba(58,32,20,0)');
+        pg.fillStyle = gr;
+        pg.beginPath(); pg.arc(rx, ry, rr, 0, Math.PI * 2); pg.fill();
+      });
+      pg.strokeStyle = '#241812'; pg.lineWidth = 6; pg.strokeRect(3, 3, 122, 506);
+      // 4 rusty corner screws
+      [[14, 16], [114, 16], [14, 496], [114, 496]].forEach(([sx, sy]) => {
+        pg.fillStyle = '#5c311b'; pg.beginPath(); pg.arc(sx, sy, 5, 0, Math.PI * 2); pg.fill();
+        pg.strokeStyle = '#1c100a'; pg.lineWidth = 1.5;
+        pg.beginPath(); pg.moveTo(sx - 3, sy - 2); pg.lineTo(sx + 3, sy + 2); pg.stroke();
+      });
+      const gl = engine.gl, pt = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, pt);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, pc);
+      engine.textures.elevPanelRustTex = pt;
+    }
+    function makeElevBtnTex(texName, sym, bgHex, fgHex) {
+      const c = document.createElement('canvas');
+      c.width = 64; c.height = 64;
+      const g = c.getContext('2d');
+      // Dark recessed socket shadow + rusty oxidized button cap
+      g.fillStyle = '#140e0a';
+      g.fillRect(0, 0, 64, 64);
+      const rg = g.createRadialGradient(28, 28, 4, 32, 32, 26);
+      rg.addColorStop(0, bgHex || '#3a2b22');
+      rg.addColorStop(0.82, '#241812');
+      rg.addColorStop(1, '#120b08');
+      g.fillStyle = rg;
+      g.beginPath(); g.arc(32, 32, 24, 0, Math.PI * 2); g.fill();
+      g.strokeStyle = '#754124'; g.lineWidth = 3; g.stroke();
+      // Subtle rust grime specks on button surface
+      g.fillStyle = 'rgba(128,58,24,0.28)';
+      g.fillRect(14, 16, 10, 7); g.fillRect(40, 42, 9, 8);
+      g.fillStyle = fgHex || '#ebd8b8';
+      g.font = 'bold 32px monospace';
+      g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText(sym, 32, 34);
+      const gl = engine.gl, t = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, t);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c);
+      engine.textures[texName] = t;
+    }
+    ['S', 'T', '1', '2', '3'].forEach((sym) => makeElevBtnTex('elevBtn_' + sym, sym, '#3c2e24', '#f2dfc0'));
+    makeElevBtnTex('elevBtn_UP', '▲', '#222826', '#4dff88');
+    makeElevBtnTex('elevBtn_DN', '▼', '#28201e', '#ff5a45');
+
+    // Digital Alarm-Clock Style 7-Segment LED Elevator Display ('elevDigitalDisplay') showing S, T, 1, 2, 3 & ▲/▼!
+    const elevDispCanvas = document.createElement('canvas');
+    elevDispCanvas.width = 256;
+    elevDispCanvas.height = 96;
+    const elevDispCtx = elevDispCanvas.getContext('2d');
+    const elevDispGl = engine.gl;
+    const elevDispTex = elevDispGl.createTexture();
+    elevDispGl.bindTexture(elevDispGl.TEXTURE_2D, elevDispTex);
+    elevDispGl.texParameteri(elevDispGl.TEXTURE_2D, elevDispGl.TEXTURE_MIN_FILTER, elevDispGl.LINEAR);
+    elevDispGl.texParameteri(elevDispGl.TEXTURE_2D, elevDispGl.TEXTURE_MAG_FILTER, elevDispGl.LINEAR);
+    elevDispGl.texParameteri(elevDispGl.TEXTURE_2D, elevDispGl.TEXTURE_WRAP_S, elevDispGl.CLAMP_TO_EDGE);
+    elevDispGl.texParameteri(elevDispGl.TEXTURE_2D, elevDispGl.TEXTURE_WRAP_T, elevDispGl.CLAMP_TO_EDGE);
+    engine.textures.elevDigitalDisplay = elevDispTex;
+    let lastElevDispSig = '';
+    function draw7SegChar(ctx, ch, ox, oy, sc, litCol, dimCol) {
+      // Standard 7-segment bitmask: [a(top), b(tr), c(br), d(bot), e(bl), f(tl), g(mid)]
+      const t = 7 * sc, w = 34 * sc, h = 26 * sc;
+      if (ch === 'T') {
+        // Crisp digital LED 'T' (top horizontal bar + centered vertical stem)
+        ctx.fillStyle = dimCol;
+        ctx.fillRect(ox, oy + t, t, h); ctx.fillRect(ox + t + w, oy + t, t, h);
+        ctx.fillRect(ox, oy + 2 * t + h, t, h); ctx.fillRect(ox + t + w, oy + 2 * t + h, t, h);
+        ctx.fillRect(ox + t, oy + 2 * t + 2 * h, w, t);
+        ctx.fillStyle = litCol;
+        ctx.fillRect(ox, oy, w + 2 * t, t);
+        ctx.fillRect(ox + (w + t) * 0.5, oy + t, t * 1.15, 2 * h + 2 * t);
+        return;
+      }
+      const MASKS = {
+        'S': [1, 0, 1, 1, 0, 1, 1],
+        '1': [0, 1, 1, 0, 0, 0, 0],
+        '2': [1, 1, 0, 1, 1, 0, 1],
+        '3': [1, 1, 1, 1, 0, 0, 1]
+      };
+      const mask = MASKS[ch] || MASKS['T'];
+      const segs = [
+        [ox + t, oy, w, t],                     // a (top)
+        [ox + t + w, oy + t, t, h],             // b (top-right)
+        [ox + t + w, oy + 2 * t + h, t, h],     // c (bot-right)
+        [ox + t, oy + 2 * t + 2 * h, w, t],     // d (bot)
+        [ox, oy + 2 * t + h, t, h],             // e (bot-left)
+        [ox, oy + t, t, h],                     // f (top-left)
+        [ox + t, oy + t + h, w, t]              // g (mid)
+      ];
+      for (let i = 0; i < 7; i++) {
+        ctx.fillStyle = mask[i] ? litCol : dimCol;
+        const [sx, sy, sw, sh] = segs[i];
+        ctx.fillRect(sx, sy, sw, sh);
+      }
+    }
+    function redrawElevatorDisplay(floorCode, dirSign, powered) {
+      const sig = `${floorCode}|${dirSign}|${powered ? 1 : 0}`;
+      if (sig === lastElevDispSig) return;
+      lastElevDispSig = sig;
+      const ctx = elevDispCtx;
+      // Pure jet-black LED glass matching the model's visor slot seamlessly (no grey border!)
+      ctx.fillStyle = '#040506';
+      ctx.fillRect(0, 0, 256, 96);
+      const lit = powered ? '#ff2a1f' : '#2a0c0c';
+      const dim = '#1c0808';
+      // Up arrow (▲) & Down arrow (▼) on left side
+      ctx.fillStyle = (powered && dirSign > 0) ? '#32ff6a' : '#0b2111';
+      ctx.beginPath(); ctx.moveTo(74, 14); ctx.lineTo(100, 44); ctx.lineTo(48, 44); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = (powered && dirSign < 0) ? '#ff3b28' : '#210a08';
+      ctx.beginPath(); ctx.moveTo(74, 82); ctx.lineTo(100, 52); ctx.lineTo(48, 52); ctx.closePath(); ctx.fill();
+      // Crisp 7-Segment Alarm-Clock Floor Symbol (S, T, 1, 2, 3)
+      draw7SegChar(ctx, floorCode, 148, 12, 0.96, lit, dim);
+      elevDispGl.bindTexture(elevDispGl.TEXTURE_2D, elevDispTex);
+      elevDispGl.texImage2D(elevDispGl.TEXTURE_2D, 0, elevDispGl.RGBA, elevDispGl.RGBA, elevDispGl.UNSIGNED_BYTE, elevDispCanvas);
+    }
+    redrawElevatorDisplay('T', 0, false);
+
+    const elevatorCab = engine.addNode({ pos: [-8.78, 0.0, 50.1], dynamic: true });
+    if (global.PropsFactory && global.PropsFactory.attachElevatorCab) {
+      global.PropsFactory.attachElevatorCab(engine, elevatorCab, null);
+    } else {
+      wBox(0, 0.04, 0, 2.60, 0.08, 2.55, 'elevatorMetal', { parent: elevatorCab });
+      wBox(0, 2.82, 0, 2.60, 0.08, 2.55, 'elevatorMetal', { parent: elevatorCab });
+    }
+    // Soft dim fluorescent lamp fitted directly inside the black ceiling cutout (x=+0.52, z=0.0)!
+    wBox(0.52, 2.805, 0.0, 0.72, 0.03, 0.56, 'lampGlow', { color: [0.84, 0.90, 0.85], emissive: 0.42, parent: elevatorCab });
+
+    // FIFO Ordered Elevator Stop Queue (e.g. pressing 3 -> 1 -> 2 -> S visits each floor in exact pressed order!)
+    state.elevatorQueue = [];
+    let elevStopDwell = 0;
+    function enqueueElevatorFloor(fl, code, name) {
+      const movingNow = Math.abs(state.elevatorTargetFloor * FH - state.elevatorY) > 0.015;
+      const busy = movingNow || state.elevatorQueue.length > 0 || elevStopDwell > 0;
+      if (!busy) {
+        if (Math.abs(state.elevatorY - fl * FH) < 0.08) {
+          callbacks.onSubtitle && callbacks.onSubtitle(`🛗 Elevador já está no [${code}] ${name}.`);
           return;
         }
-        if (!state.hospitalPowerOn) {
-          callbacks.onSubtitle && callbacks.onSubtitle('⚡ Peças instaladas! Agora abasteça o Gerador Gigante do lado de fora do HGP com gasolina!');
-          return;
-        }
-        if (callbacks.onOpenElevatorUI) callbacks.onOpenElevatorUI();
-        else {
-          state.elevatorTargetFloor = (state.elevatorTargetFloor + 1) % 4;
+        state.elevatorTargetFloor = fl;
+        callbacks.onSubtitle && callbacks.onSubtitle(`🛗 Indo para [${code}] ${name}...`);
+      } else {
+        if (state.elevatorTargetFloor === fl && state.elevatorQueue.length === 0) return;
+        if (!state.elevatorQueue.includes(fl)) {
+          state.elevatorQueue.push(fl);
+          const seq = [state.elevatorTargetFloor, ...state.elevatorQueue].map((f) => f === -1 ? 'S' : (f === 0 ? 'T' : String(f))).join(' → ');
+          callbacks.onSubtitle && callbacks.onSubtitle(`🛗 Fila do elevador: ${seq}`);
         }
       }
-    };
+    }
 
-    const elevatorCab = engine.addNode({ pos: [-9.0, 0.0, 50.1], dynamic: true });
-    wBox(0, 0.04, 0, 3.1, 0.08, 2.7, 'elevatorMetal', { parent: elevatorCab });
-    wBox(0, 2.75, 0, 3.1, 0.08, 2.7, 'elevatorMetal', { parent: elevatorCab });
-    wBox(0, 2.66, 0, 0.7, 0.04, 0.7, 'lampGlow', { color: [0.88, 0.96, 1.0], emissive: 0.75, parent: elevatorCab });
-    // Interior cab button control box
-    wBox(1.42, 1.35, -0.95, 0.12, 0.44, 0.24, 'metal', { color: [0.16, 0.18, 0.20], parent: elevatorCab, interactable: elevatorInteract });
-    wBox(1.35, 1.42, -0.95, 0.02, 0.14, 0.12, 'lampGlow', { color: [0.95, 0.35, 0.22], emissive: 0.85, parent: elevatorCab, interactable: elevatorInteract });
-    // Exterior elevator call buttons on every floor (Floors 1..4)
-    for (let fl = 0; fl < 4; fl++) {
-      wBox(-7.15, fl * FH + 1.35, 51.35, 0.12, 0.28, 0.18, 'metal', { color: [0.22, 0.25, 0.28], interactable: elevatorInteract });
-      wBox(-7.08, fl * FH + 1.35, 51.35, 0.02, 0.10, 0.10, 'lampGlow', { color: [0.35, 0.95, 0.55], emissive: 0.75, interactable: elevatorInteract });
+    // Physical 3D Rusty Interior Floor Button Panel with RECESSED buttons & thin rusty bezel collars (zero mirrored side edges!)
+    wBox(0.56, 1.44, -1.230, 0.21, 0.78, 0.014, 'elevPanelRustTex', { stretchUV: true, parent: elevatorCab });
+    const cabButtons = [];
+    const cabBtnOrder = [
+      { fl:  3, code: '3', name: '3º Andar', y: 1.70 },
+      { fl:  2, code: '2', name: '2º Andar', y: 1.57 },
+      { fl:  1, code: '1', name: '1º Andar', y: 1.44 },
+      { fl:  0, code: 'T', name: 'Térreo',   y: 1.31 },
+      { fl: -1, code: 'S', name: 'Subsolo',  y: 1.18 }
+    ];
+    const bezelRust = [0.38, 0.20, 0.12];
+    cabBtnOrder.forEach((b) => {
+      const btnInteract = {
+        getLabel: () => {
+          if (!isElevatorReady()) {
+            const p = state.elevatorParts;
+            const nGears = (p.gear1 ? 1 : 0) + (p.gear2 ? 1 : 0);
+            return `🛗 Elevador Quebrado [Engrenagens ${nGears}/2 | Mola ${p.spring?1:0}/1 | Fiação ${p.wiring?1:0}/1 | Gerador: ${state.hospitalPowerOn?'ON':'OFF'}]`;
+          }
+          return `🔘 Botão [${b.code}] — Ir para ${b.name}`;
+        },
+        onInteract: () => {
+          if (!notifyElevatorNotReady()) return;
+          if (global.SoundEngine.playSwitchClick) global.SoundEngine.playSwitchClick();
+          enqueueElevatorFloor(b.fl, b.code, b.name);
+        }
+      };
+      // Thin raised rusty metal bezel collar framing the recessed button socket (completely hides button side edges!)
+      wBox(0.56, b.y + 0.044, -1.217, 0.098, 0.010, 0.014, 'metal', { color: bezelRust, parent: elevatorCab }); // Top bezel
+      wBox(0.56, b.y - 0.044, -1.217, 0.098, 0.010, 0.014, 'metal', { color: bezelRust, parent: elevatorCab }); // Bottom bezel
+      wBox(0.56 - 0.044, b.y, -1.217, 0.010, 0.088, 0.014, 'metal', { color: bezelRust, parent: elevatorCab }); // Left bezel
+      wBox(0.56 + 0.044, b.y, -1.217, 0.010, 0.088, 0.014, 'metal', { color: bezelRust, parent: elevatorCab }); // Right bezel
+      // Recessed paper-thin button face tucked inside the rusty bezel collar!
+      const btnNode = wBox(0.56, b.y, -1.221, 0.078, 0.078, 0.002, 'elevBtn_' + b.code, {
+        stretchUV: true, emissive: 0.22, dynamic: true, parent: elevatorCab, interactable: btnInteract
+      });
+      cabButtons.push({ fl: b.fl, code: b.code, node: btnNode });
+    });
+    state.cabButtons = cabButtons;
+
+    // Sealed Concrete Elevator Shaft Enclosure (Subsolo -3.6m to Roof +14.4m) — ZERO gap looking up or down the shaft!
+    wBox(-8.78, shaftMidY, 48.72, 3.05, shaftTotalH, 0.24, 'abandonedConcrete');
+    wBox(-8.78, shaftMidY, 51.48, 3.05, shaftTotalH, 0.24, 'abandonedConcrete');
+    wBox(-10.22, shaftMidY, 50.10, 0.28, shaftTotalH, 2.95, 'abandonedConcrete');
+    engine.addCollider(-10.38, -7.30, 48.55, 48.86, { minY: -FH, maxY: hTotalH, active: true });
+    engine.addCollider(-10.38, -7.30, 51.34, 51.65, { minY: -FH, maxY: hTotalH, active: true });
+    engine.addCollider(-10.38, -10.04, 48.58, 51.62, { minY: -FH, maxY: hTotalH, active: true });
+
+    // 5-Floor Realistic Elevator Fronts (S, T, 1, 2, 3) with Crisp Straight Jamb Trim (NO sawtooth!), Flush Black 7-Seg Visor & Real Call Arrows (▲/▼)!
+    const elevatorFronts = [];
+    let pendingCallFloor = null;
+    let pendingCallDir = 0; // +1 = UP, -1 = DOWN
+    ELEV_FLOORS.forEach(({ fl, code, name }) => {
+      const fy = fl * FH;
+      let ef = { floor: fl, code, slide: fl === 0 ? 1.0 : 0.0, doorL: null, doorR: null, btnUp: null, btnDn: null };
+      if (global.PropsFactory && global.PropsFactory.createElevatorFront) {
+        const built = global.PropsFactory.createElevatorFront(engine, {
+          pos: [-7.35, fy, 50.1],
+          rot: [0, Math.PI * 0.5, 0],
+          interactable: null
+        });
+        ef.doorL = built.doorL;
+        ef.doorR = built.doorR;
+        ef.doorL.pos[0] = -ef.slide * 0.82;
+        ef.doorR.pos[0] =  ef.slide * 0.82;
+        ef.doorL.scale[0] = 1.0 - ef.slide * 0.48;
+        ef.doorR.scale[0] = 1.0 - ef.slide * 0.48;
+      }
+      // Crisp 3-sided steel doorway jamb trim + threshold sill covering any sawtooth triangle cut cleanly!
+      wBox(-7.36, fy + 2.345, 50.10, 0.28, 0.085, 1.80, 'elevatorMetal', { color: [0.76, 0.75, 0.72] }); // Top lintel
+      wBox(-7.36, fy + 1.18,  49.25, 0.28, 2.38,  0.09, 'elevatorMetal', { color: [0.76, 0.75, 0.72] }); // Right jamb (-Z)
+      wBox(-7.36, fy + 1.18,  50.95, 0.28, 2.38,  0.09, 'elevatorMetal', { color: [0.76, 0.75, 0.72] }); // Left jamb (+Z)
+      wBox(-7.36, fy + 0.02,  50.10, 0.36, 0.04,  1.76, 'chromePolished', { color: [0.58, 0.60, 0.62] }); // Threshold sill
+      // Solid hospital wall header above the 2.86m elevator facade up to the 3.60m ceiling (zero shaft gap!)
+      wBox(-7.35, fy + 3.23, 50.1, 0.44, 0.76, 2.75, 'abandonedHospWall');
+      // Solid full-width door barrier when this floor's elevator doors are closed (cannot walk through!)
+      engine.addCollider(-7.62, -7.08, 48.72, 51.48, { minY: fy, maxY: fy + 3.55, active: () => ef.slide < 0.65 });
+      // Permanent side frame pillar colliders so player enters cleanly through the real open doorway
+      engine.addCollider(-7.62, -7.08, 48.62, 49.26, { minY: fy, maxY: fy + 3.55, active: true });
+      engine.addCollider(-7.62, -7.08, 50.94, 51.58, { minY: fy, maxY: fy + 3.55, active: true });
+      // Digital 7-Segment Alarm-Clock Floor Display fitted ULTRA-FLUSH ("bem rente") on the black visor surface (x=-7.163)!
+      wBox(-7.163, fy + 2.632, 50.10, 0.004, 0.165, 0.68, 'elevDigitalDisplay', { stretchUV: true, emissive: 0.96 });
+
+      // Real Exterior Call Buttons (▲ Subir / ▼ Descer) ULTRA-FLUSH directly on the model's right-pillar call buttons (x=-7.139, z=49.049)!
+      // Calling from floor `fl` ALWAYS brings the elevator to THIS floor (`fl`) — never another floor!
+      if (fl < 3) {
+        const upInteract = {
+          getLabel: () => isElevatorReady()
+            ? `🔼 Chamar Elevador [${code} — ${name}] (Subir)`
+            : '🔧 Elevador Inoperante (Conserte com peças + Gerador HGP)',
+          onInteract: () => {
+            if (!notifyElevatorNotReady()) return;
+            if (global.SoundEngine.playSwitchClick) global.SoundEngine.playSwitchClick();
+            pendingCallFloor = fl;
+            pendingCallDir = 1;
+            enqueueElevatorFloor(fl, code, name);
+          }
+        };
+        ef.btnUp = wBox(-7.147, fy + 1.23, 49.049, 0.002, 0.068, 0.068, 'elevBtn_UP', {
+          stretchUV: true, emissive: 0.25, dynamic: true, interactable: upInteract
+        });
+      }
+      if (fl > -1) {
+        const dnInteract = {
+          getLabel: () => isElevatorReady()
+            ? `🔽 Chamar Elevador [${code} — ${name}] (Descer)`
+            : '🔧 Elevador Inoperante (Conserte com peças + Gerador HGP)',
+          onInteract: () => {
+            if (!notifyElevatorNotReady()) return;
+            if (global.SoundEngine.playSwitchClick) global.SoundEngine.playSwitchClick();
+            pendingCallFloor = fl;
+            pendingCallDir = -1;
+            enqueueElevatorFloor(fl, code, name);
+          }
+        };
+        ef.btnDn = wBox(-7.147, fy + 1.13, 49.049, 0.002, 0.068, 0.068, 'elevBtn_DN', {
+          stretchUV: true, emissive: 0.25, dynamic: true, interactable: dnInteract
+        });
+      }
+      elevatorFronts.push(ef);
+    });
+    state.elevatorFronts = elevatorFronts;
+
+    // --- NEW HOSPITAL SECTOR: SUBSOLO (S, y = -3.6m, Necrotério & Caldeiras Abandonadas) ---
+    {
+      const sy = -FH; // -3.6m
+      // Walkable concrete floor & low concrete ceiling
+      wBox(0.0, sy - 0.10, 44.75, 21.4, 0.20, 22.8, 'abandonedConcrete', { uvScale: [6, 6] });
+      wBox(0.0, sy + 3.52, 44.75, 21.4, 0.18, 22.8, 'abandonedConcrete', { uvScale: [6, 6] });
+      // Perimeter concrete walls + solid colliders (x in [-10.5..+10.5], z in [33.5..56.0])
+      wBox(0.0,   sy + 1.8, 33.5, 21.2, 3.6, 0.35, 'abandonedConcrete', { uvScale: [6, 1.5] });
+      wBox(0.0,   sy + 1.8, 56.0, 21.2, 3.6, 0.35, 'abandonedConcrete', { uvScale: [6, 1.5] });
+      wBox(-10.5, sy + 1.8, 44.75, 0.35, 3.6, 22.6, 'abandonedConcrete', { uvScale: [6, 1.5] });
+      wBox( 10.5, sy + 1.8, 44.75, 0.35, 3.6, 22.6, 'abandonedConcrete', { uvScale: [6, 1.5] });
+      engine.addCollider(-10.8, 10.8, 33.2, 33.75, { minY: sy, maxY: sy + 3.55, active: true });
+      engine.addCollider(-10.8, 10.8, 55.75, 56.3, { minY: sy, maxY: sy + 3.55, active: true });
+      engine.addCollider(-10.8, -10.25, 33.3, 56.2, { minY: sy, maxY: sy + 3.55, active: true });
+      engine.addCollider(10.25, 10.8, 33.3, 56.2, { minY: sy, maxY: sy + 3.55, active: true });
+      // Structural concrete columns down the subsolo corridor
+      [[-3.8, 38.5], [3.8, 38.5], [-3.8, 45.0], [3.8, 45.0], [3.8, 51.5]].forEach(([cx, cz]) => {
+        wBox(cx, sy + 1.75, cz, 0.65, 3.5, 0.65, 'abandonedConcrete', { collide: true });
+      });
+      // Overhead industrial steam/boiler pipes running across the ceiling
+      [-2.2, 2.2, 6.2].forEach((pxP) => {
+        engine.addNode({ pos: [pxP, sy + 3.22, 44.75], rot: [Math.PI * 0.5, 0, 0], mesh: engine.cylinder(0.11, 0.11, 22.0, 10), tex: 'metal', color: [0.34, 0.24, 0.18] });
+      });
+      // Abandoned Morgue Steel Tables + Rusty Boiler Tanks + Electrical Cabinets
+      [[6.8, 37.5], [6.8, 41.2], [6.8, 44.9]].forEach(([tx, tz]) => {
+        wBox(tx, sy + 0.86, tz, 2.1, 0.08, 0.88, 'chromePolished', { color: [0.58, 0.62, 0.64], collide: true });
+        wBox(tx - 0.8, sy + 0.42, tz - 0.32, 0.08, 0.84, 0.08, 'metal');
+        wBox(tx + 0.8, sy + 0.42, tz - 0.32, 0.08, 0.84, 0.08, 'metal');
+        wBox(tx - 0.8, sy + 0.42, tz + 0.32, 0.08, 0.84, 0.08, 'metal');
+        wBox(tx + 0.8, sy + 0.42, tz + 0.32, 0.08, 0.84, 0.08, 'metal');
+      });
+      // Heavy industrial boiler drums in NW corner of Subsolo
+      [[-8.2, 36.2], [-6.0, 36.2]].forEach(([bx, bz]) => {
+        engine.addNode({ pos: [bx, sy + 1.35, bz], mesh: engine.cylinder(0.72, 0.72, 2.6, 16), tex: 'metal', color: [0.24, 0.20, 0.18] });
+        engine.addCollider(bx - 0.8, bx + 0.8, bz - 0.8, bz + 0.8, { minY: sy, maxY: sy + 2.8, active: true });
+      });
+      // Eerie Subsolo blood trails + emergency red & pale fluorescent lights (connected to HGP generator!)
+      wBox(-4.2, sy + 0.015, 50.1, 1.4, 0.01, 1.2, 'bloodPool', { color: [0.52, 0.04, 0.04] });
+      wBox( 4.6, sy + 0.015, 41.2, 1.8, 0.01, 1.4, 'bloodPool', { color: [0.48, 0.03, 0.03] });
+      // Crisp Subsolo Sector Wall Sign facing the elevator exit!
+      const subSignC = document.createElement('canvas');
+      subSignC.width = 512; subSignC.height = 128;
+      const sg = subSignC.getContext('2d');
+      sg.fillStyle = '#181a1c'; sg.fillRect(0, 0, 512, 128);
+      sg.strokeStyle = '#a8221e'; sg.lineWidth = 8; sg.strokeRect(6, 6, 500, 116);
+      sg.fillStyle = '#e8d8b0'; sg.font = 'bold 42px monospace'; sg.textAlign = 'center';
+      sg.fillText('SUBSOLO [S]', 256, 58);
+      sg.fillStyle = '#ff5447'; sg.font = 'bold 24px monospace';
+      sg.fillText('NECROTÉRIO • CALDEIRAS • MANUTENÇÃO', 256, 98);
+      const sGl = engine.gl, sTex = sGl.createTexture();
+      sGl.bindTexture(sGl.TEXTURE_2D, sTex);
+      sGl.texParameteri(sGl.TEXTURE_2D, sGl.TEXTURE_MIN_FILTER, sGl.LINEAR);
+      sGl.texParameteri(sGl.TEXTURE_2D, sGl.TEXTURE_MAG_FILTER, sGl.LINEAR);
+      sGl.texImage2D(sGl.TEXTURE_2D, 0, sGl.RGBA, sGl.RGBA, sGl.UNSIGNED_BYTE, subSignC);
+      engine.textures.subsoloSign = sTex;
+      wBox(-3.45, sy + 2.35, 50.1, 0.06, 0.48, 1.92, 'subsoloSign', { stretchUV: true, emissive: 0.35 });
+      // Subsolo ceiling lights (2 dim flickering fluorescent + 1 emergency red bulb)
+      [[-4.5, 50.1, [1.0, 0.28, 0.22], 6.8], [0.0, 44.5, [0.78, 0.90, 0.86], 8.2], [5.8, 39.5, [0.85, 0.86, 0.72], 7.8]].forEach(([lx, lz, col, rng]) => {
+        wBox(lx, sy + 3.40, lz, 0.85, 0.08, 0.18, 'lampGlow', { color: col, emissive: 0.65 });
+        engine.addLight([lx, sy + 3.15, lz], col, rng, true);
+      });
     }
 
     // --- WAY 2: MAIN INTERIOR STAIRWELL (East-Rear x in [8.2..10.6], z in [48.6..54.8] + Solid Top Landing z=54.8..56.3) ---
@@ -2253,12 +2613,16 @@
       extStairFlights.push({ x1: -14.80, x2: -12.90, z1: 45.35, z2: 50.45, y0: midY, y1: baseY + FH, dir: -1, steps: halfSteps });
     }
 
-    // Unified authoritative vertical support resolver for Hospital Floors, Elevator, Interior Stairs & Exterior Switchback Fire Escape!
+    // Unified authoritative vertical support resolver for Hospital Subsolo, Floors, Elevator, Interior Stairs & Exterior Switchback Fire Escape!
     function getSupportY(px, py, pz) {
-      if (py <= -1.5) return 0.0;
-      // 1. Inside Elevator Cab
+      // 1. Inside Elevator Cab (works across all 5 levels including Subsolo -3.6m!)
       if (px >= -10.6 && px <= -7.3 && pz >= 48.6 && pz <= 51.6) {
         return state.elevatorY;
+      }
+      // 1b. Hospital Subsolo (S, y = -3.6m)
+      if (py <= -1.5) {
+        if (pz >= 33.0 && pz <= 56.5 && px >= -10.8 && px <= 10.8) return -FH;
+        return 0.0;
       }
       // 2. Active stair flight (interior or exterior switchback)
       const allFlights = mainStairFlights.concat(extStairFlights);
@@ -2634,27 +2998,77 @@
         if (global.SoundEngine.setHospitalGeneratorSound) global.SoundEngine.setHospitalGeneratorSound(false);
       }
 
-      // Smooth Elevator Cab Motion & Multi-Story Walkable Stair Elevation Resolver
+      // Smooth 4-Floor Sliding Elevator Doors + Fluid Cab Travel + Live 7-Segment Digital Display!
       const targetElevY = state.elevatorTargetFloor * FH;
-      if (Math.abs(targetElevY - state.elevatorY) > 0.01) {
-        const dir = Math.sign(targetElevY - state.elevatorY);
-        const step = dir * Math.min(Math.abs(targetElevY - state.elevatorY), clDt * 2.2);
-        const prevElevY = state.elevatorY;
-        state.elevatorY += step;
-        const px = engine.player.x, py = engine.player.y, pz = engine.player.z;
-        if (px >= -10.6 && px <= -7.3 && pz >= 48.6 && pz <= 51.6 && Math.abs(py - prevElevY) < 0.7) {
-          engine.player.y = state.elevatorY;
+      const needsMove = Math.abs(targetElevY - state.elevatorY) > 0.015;
+      let maxOpenSlide = 0;
+      for (let ei = 0; ei < elevatorFronts.length; ei++) {
+        const ef = elevatorFronts[ei];
+        const cabHere = !needsMove && Math.abs(state.elevatorY - ef.floor * FH) < 0.08;
+        const tgtSlide = cabHere ? 1.0 : 0.0;
+        ef.slide += (tgtSlide - ef.slide) * Math.min(1, clDt * 5.8);
+        if (Math.abs(tgtSlide - ef.slide) < 0.005) ef.slide = tgtSlide;
+        if (ef.doorL) { ef.doorL.pos[0] = -ef.slide * 0.82; ef.doorL.scale[0] = 1.0 - ef.slide * 0.48; }
+        if (ef.doorR) { ef.doorR.pos[0] =  ef.slide * 0.82; ef.doorR.scale[0] = 1.0 - ef.slide * 0.48; }
+        if (ef.slide > maxOpenSlide) maxOpenSlide = ef.slide;
+      }
+
+      let elevDir = 0;
+      if (needsMove) {
+        elevDir = Math.sign(targetElevY - state.elevatorY);
+        // Wait smoothly until sliding doors are nearly shut before gliding cab!
+        if (maxOpenSlide < 0.18) {
+          const step = elevDir * Math.min(Math.abs(targetElevY - state.elevatorY), clDt * 2.5);
+          const prevElevY = state.elevatorY;
+          state.elevatorY += step;
+          const pxE = engine.player.x, pyE = engine.player.y, pzE = engine.player.z;
+          if (pxE >= -10.6 && pxE <= -7.3 && pzE >= 48.6 && pzE <= 51.6 && Math.abs(pyE - prevElevY) < 0.7) {
+            engine.player.y = state.elevatorY;
+          }
         }
       } else {
         state.elevatorY = targetElevY;
         state.elevatorFloor = state.elevatorTargetFloor;
+        if (pendingCallFloor === state.elevatorFloor) {
+          pendingCallFloor = null;
+          pendingCallDir = 0;
+        }
+        // If more stops are queued in FIFO order, dwell briefly with doors open (2.4s) then proceed to the next stop!
+        if (state.elevatorQueue.length > 0) {
+          if (elevStopDwell <= 0) elevStopDwell = 2.4;
+          else {
+            elevStopDwell -= clDt;
+            if (elevStopDwell <= 0) {
+              elevStopDwell = 0;
+              state.elevatorTargetFloor = state.elevatorQueue.shift();
+            }
+          }
+        } else {
+          elevStopDwell = 0;
+        }
       }
       elevatorCab.pos[1] = state.elevatorY;
+      const curIdx = Math.max(-1, Math.min(3, Math.round(state.elevatorY / FH)));
+      state.elevatorFloor = curIdx;
+      // Update illuminated feedback on exterior call arrows (▲/▼) and interior cab buttons (S, T, 1, 2, 3)!
+      for (let ei = 0; ei < elevatorFronts.length; ei++) {
+        const ef = elevatorFronts[ei];
+        if (ef.btnUp) ef.btnUp.emissive = (pendingCallFloor === ef.floor && pendingCallDir > 0) ? 0.95 : 0.25;
+        if (ef.btnDn) ef.btnDn.emissive = (pendingCallFloor === ef.floor && pendingCallDir < 0) ? 0.95 : 0.25;
+      }
+      for (let bi = 0; bi < cabButtons.length; bi++) {
+        const cb = cabButtons[bi];
+        const isQueued = state.elevatorQueue.includes(cb.fl);
+        const isActiveTarget = (state.elevatorTargetFloor === cb.fl && needsMove);
+        cb.node.emissive = (isActiveTarget || isQueued) ? 0.92 : 0.22;
+      }
+      const curDispCode = curIdx === -1 ? 'S' : (curIdx === 0 ? 'T' : String(curIdx));
+      redrawElevatorDisplay(curDispCode, elevDir, !!(state.hospitalPowerOn || elevDir !== 0));
 
-      // Walkable 4-Story Interior & Switchback Emergency Fire-Escape Staircases (unified with main.js via getSupportY!)
+      // Walkable 4-Story Interior, Subsolo & Switchback Emergency Fire-Escape Staircases (unified with main.js via getSupportY!)
       const px = engine.player.x, pz = engine.player.z;
       let py = engine.player.y;
-      if (py > -1.5 && pz >= 33.0 && !(engine.player.vy > 0.5) && !engine.player.noclip) {
+      if (py > -4.5 && pz >= 33.0 && !(engine.player.vy > 0.5) && !engine.player.noclip) {
         const supY = getSupportY(px, py, pz);
         if (supY > py && (supY - py) <= 0.65) {
           engine.player.y += (supY - py) * Math.min(1, clDt * 26);
@@ -2766,8 +3180,8 @@
         guaritaCurtain.scale[1] = sY;
         guaritaCurtain.pos[1] = 2.09 - (1.06 * (sY - 0.08)) * 0.5;
       } else if (guaritaGuardChar) {
-        guaritaGuardChar.update(clDt, { mode: 'idle', npcIdle: true });
-        guaritaGuardChar.root.rot[1] = Math.sin(timeAcc * 0.85) * 0.22;
+        guaritaGuardChar.update(clDt, { mode: 'idle', npcIdle: true, seated: true, talking: guardTalking });
+        guaritaGuardChar.root.rot[1] = Math.PI + (guardTalking ? Math.sin(timeAcc * 1.4) * 0.05 : Math.sin(timeAcc * 0.75) * 0.14);
       }
 
       if (visitorChar && porchVisitor.visible) {
@@ -3403,6 +3817,33 @@
       callbacks.onInventoryChanged && callbacks.onInventoryChanged();
     }
 
+    function unlockAllDev() {
+      state.keyFound = true;
+      state.gateUnlocked = true;
+      state.gateOpen = true;
+      hgpDoorsOpen = true;
+      state.elevatorParts.gear1 = true;
+      state.elevatorParts.gear2 = true;
+      state.elevatorParts.spring = true;
+      state.elevatorParts.wiring = true;
+      Object.keys(elevatorPartNodes).forEach((k) => {
+        if (elevatorPartNodes[k]) setTreeVisible(elevatorPartNodes[k], false);
+      });
+      state.energy = state.maxEnergy;
+      state.fuel = 100;
+      state.powerOn = true;
+      state.hospitalFuel = 100;
+      state.hospitalPowerOn = true;
+      state.heldCan.hasCan = true;
+      state.heldCan.fuel = 100;
+      callbacks.onPowerChange && callbacks.onPowerChange(true);
+      callbacks.onInventoryChanged && callbacks.onInventoryChanged();
+    }
+
+    function setGuardTalking(on) {
+      guardTalking = !!on;
+    }
+
     return {
       state,
       update,
@@ -3412,7 +3853,9 @@
       triggerSoundEvent,
       waterScarecrow,
       advanceDay,
-      setScarecrowPhase
+      setScarecrowPhase,
+      unlockAllDev,
+      setGuardTalking
     };
   }
 

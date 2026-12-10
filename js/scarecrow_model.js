@@ -161,7 +161,7 @@
       tex: texName,
       color: [0.94, 0.90, 0.86],
       emissive: 0.03,
-      doubleSided: true,
+      doubleSided: false,
       visible: opts.visible !== false,
       interactable: opts.interactable || null
     }, root);

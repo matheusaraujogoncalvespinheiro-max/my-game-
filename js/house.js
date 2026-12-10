@@ -3101,7 +3101,7 @@
         if (state.mwPlate === 'hot' && !state.heldPlate) return '🍽 Pegar Prato com Comida Quente do Micro-ondas';
         if (state.heldPlate === 'raw' && !state.mwPlate) return '🍲 Colocar Prato no Micro-ondas e Esquentar (7s • 1.2W)';
         if (state.heldPlate === 'clean' || state.tablePlate === 'clean') return '🍲 Micro-ondas (Coloque comida do potinho no prato antes!)';
-        return '🍲 Micro-ondas 3D (Pegue um prato do escorredor, monte na mesa e traga aqui)';
+        return state.microwaveDoorOpen ? '🚪 Fechar Porta do Micro-ondas' : '🚪 Abrir Porta do Micro-ondas';
       },
       onInteract: () => {
         if (state.microwaveOn) return;
@@ -3113,6 +3113,7 @@
           }
           state.mwPlate = null;
           state.heldPlate = 'hot';
+          state.microwaveDoorOpen = false;
           syncAllPlates();
           redrawMWDisplay(0);
           global.SoundEngine.playSwitchClick();
@@ -3127,47 +3128,71 @@
           }
           state.heldPlate = null;
           state.mwPlate = 'cooking';
+          state.microwaveDoorOpen = false;
           state.microwaveOn = true;
           state.microwaveTimer = 7.0;
           syncAllPlates();
           redrawMWDisplay(7.0);
           global.SoundEngine.playSwitchClick();
-          callbacks.onSubtitle && callbacks.onSubtitle('⏳ Esquentando comida no micro-ondas por 7 segundos (1.2W)...');
+          callbacks.onSubtitle && callbacks.onSubtitle('⏳ Porta fechada — esquentando comida no micro-ondas por 7 segundos (1.2W)...');
           return;
         }
-        callbacks.onSubtitle && callbacks.onSubtitle('Pegue um prato do escorredor, coloque comida do potinho na mesa e traga aqui.');
+        // Toggle microwave door open/closed smoothly!
+        state.microwaveDoorOpen = !state.microwaveDoorOpen;
+        if (global.SoundEngine.playFridgeDoor) global.SoundEngine.playFridgeDoor(state.microwaveDoorOpen);
+        else global.SoundEngine.playSwitchClick();
+        callbacks.onSubtitle && callbacks.onSubtitle(
+          state.microwaveDoorOpen
+            ? '🚪 Porta do micro-ondas aberta. Pegue um prato com comida para esquentar aqui!'
+            : '🚪 Porta do micro-ondas fechada.'
+        );
       }
     };
-    // Hollow Microwave Housing (outer stainless shell, illuminated inner chamber)
-    box(0, 0.015, 0, 0.56, 0.025, 0.36, 'chromePolished', { color: [0.35, 0.38, 0.42], parent: mwRoot }); // Bottom base + feet
-    box(0, 0.325, 0, 0.56, 0.025, 0.36, 'chromePolished', { color: [0.76, 0.80, 0.84], parent: mwRoot }); // Top roof
-    box(-0.265, 0.17, 0, 0.03, 0.29, 0.36, 'chromePolished', { color: [0.74, 0.78, 0.82], parent: mwRoot }); // Left outer wall
-    box(0, 0.17, -0.165, 0.56, 0.29, 0.03, 'metal', { color: [0.22, 0.24, 0.26], parent: mwRoot }); // Back wall
-    box(0.08, 0.17, -0.01, 0.02, 0.28, 0.32, 'whitePorcelain', { color: [0.75, 0.78, 0.80], parent: mwRoot }); // Inner cavity divider
-    box(-0.08, 0.17, -0.145, 0.31, 0.26, 0.01, 'whitePorcelain', { color: [0.85, 0.88, 0.90], parent: mwRoot, interactable: mwInteract }); // Cavity back liner
-    // Side Digital Control Keypad + Live LED Display (right side x = 0.185)
-    box(0.185, 0.17, 0.02, 0.17, 0.29, 0.32, 'metal', { color: [0.11, 0.12, 0.14], parent: mwRoot, interactable: mwInteract });
-    box(0.185, 0.245, 0.182, 0.125, 0.065, 0.008, 'mwLedScreen', { stretchUV: true, emissive: 0.85, parent: mwRoot, interactable: mwInteract }); // Digital Timer LED
-    for (let bi = 0; bi < 6; bi++) {
-      box(0.15 + (bi % 2) * 0.065, 0.16 - Math.floor(bi / 2) * 0.036, 0.182, 0.042, 0.022, 0.008, 'metal', { color: [0.32, 0.35, 0.38], parent: mwRoot });
+    state.microwaveDoorOpen = false;
+    let mwDoorAngle = 0;
+    let mwDoorPivot = null;
+    if (global.PropsFactory && global.PropsFactory.attachMicrowave) {
+      const mwBuilt = global.PropsFactory.attachMicrowave(engine, mwRoot, mwInteract);
+      mwDoorPivot = mwBuilt.doorPivot;
+      // Realistic hollow 5-walled white-enamel microwave interior cavity (back, left, right, floor, ceiling + waveguide cover)
+      box(-0.055, 0.162, -0.152, 0.40, 0.26, 0.014, 'whitePorcelain', { color: [0.84, 0.85, 0.86], parent: mwRoot, interactable: mwInteract }); // Back wall
+      box(-0.252, 0.162, -0.012, 0.014, 0.26, 0.285, 'whitePorcelain', { color: [0.82, 0.83, 0.85], parent: mwRoot, interactable: mwInteract }); // Left wall
+      box( 0.142, 0.162, -0.012, 0.016, 0.26, 0.285, 'whitePorcelain', { color: [0.82, 0.83, 0.85], parent: mwRoot, interactable: mwInteract }); // Right wall
+      box( 0.132, 0.168,  0.005, 0.006, 0.095, 0.075, 'metal', { color: [0.46, 0.48, 0.50], parent: mwRoot, interactable: mwInteract }); // Mica waveguide cover
+      box(-0.055, 0.032, -0.012, 0.40, 0.014, 0.285, 'whitePorcelain', { color: [0.80, 0.82, 0.84], parent: mwRoot, interactable: mwInteract }); // Floor
+      box(-0.055, 0.292, -0.012, 0.40, 0.014, 0.285, 'whitePorcelain', { color: [0.82, 0.84, 0.86], parent: mwRoot, interactable: mwInteract }); // Ceiling
+      // Crisp 4-sided front cavity bezel trim (hides any jagged triangle cut seam around the opening!)
+      box(-0.055, 0.020,  0.138, 0.435, 0.036, 0.026, 'whitePorcelain', { color: [0.86, 0.86, 0.84], parent: mwRoot, interactable: mwInteract }); // Bottom lip
+      box(-0.055, 0.305,  0.138, 0.435, 0.036, 0.026, 'whitePorcelain', { color: [0.86, 0.86, 0.84], parent: mwRoot, interactable: mwInteract }); // Top lip
+      box(-0.264, 0.162,  0.138, 0.026, 0.310, 0.026, 'whitePorcelain', { color: [0.86, 0.86, 0.84], parent: mwRoot, interactable: mwInteract }); // Left lip
+      box( 0.154, 0.162,  0.138, 0.028, 0.310, 0.026, 'whitePorcelain', { color: [0.86, 0.86, 0.84], parent: mwRoot, interactable: mwInteract }); // Right latch bar
+      // Clean solid inner door trim & dark screen backing attached to mwDoorPivot (straight edges, realistic door thickness!)
+      box(0.210, -0.136, -0.004, 0.428, 0.024, 0.018, 'whitePorcelain', { color: [0.86, 0.86, 0.84], parent: mwDoorPivot, interactable: mwInteract }); // Door bottom edge
+      box(0.210,  0.136, -0.004, 0.428, 0.024, 0.018, 'whitePorcelain', { color: [0.86, 0.86, 0.84], parent: mwDoorPivot, interactable: mwInteract }); // Door top edge
+      box(0.008,  0.000, -0.004, 0.022, 0.296, 0.018, 'whitePorcelain', { color: [0.86, 0.86, 0.84], parent: mwDoorPivot, interactable: mwInteract }); // Door hinge edge
+      box(0.415,  0.000, -0.004, 0.026, 0.296, 0.018, 'whitePorcelain', { color: [0.86, 0.86, 0.84], parent: mwDoorPivot, interactable: mwInteract }); // Door latch edge
+      box(0.210,  0.000, -0.012, 0.388, 0.248, 0.008, 'metal',          { color: [0.14, 0.15, 0.17], parent: mwDoorPivot, interactable: mwInteract }); // Inner RF mesh shield
+      // Compact live LED timer fitted ULTRA-FLUSH right inside the small black LCD window on the right control panel!
+      box(0.226, 0.264, 0.1465, 0.058, 0.023, 0.0018, 'mwLedScreen', { stretchUV: true, emissive: 0.90, parent: mwRoot, interactable: mwInteract });
+    } else {
+      box(0, 0.015, 0, 0.56, 0.025, 0.36, 'chromePolished', { color: [0.35, 0.38, 0.42], parent: mwRoot });
+      box(0, 0.325, 0, 0.56, 0.025, 0.36, 'chromePolished', { color: [0.76, 0.80, 0.84], parent: mwRoot });
+      box(-0.265, 0.17, 0, 0.03, 0.29, 0.36, 'chromePolished', { color: [0.74, 0.78, 0.82], parent: mwRoot });
+      box(0, 0.17, -0.165, 0.56, 0.29, 0.03, 'metal', { color: [0.22, 0.24, 0.26], parent: mwRoot });
+      box(0.185, 0.17, 0.02, 0.17, 0.29, 0.32, 'metal', { color: [0.11, 0.12, 0.14], parent: mwRoot, interactable: mwInteract });
+      box(0.185, 0.245, 0.182, 0.125, 0.065, 0.008, 'mwLedScreen', { stretchUV: true, emissive: 0.85, parent: mwRoot, interactable: mwInteract });
+      mwDoorPivot = engine.addNode({ pos: [-0.25, 0.17, 0.175], dynamic: true }, mwRoot);
+      box(0.17, 0, 0, 0.34, 0.26, 0.018, 'metal', { color: [0.12, 0.13, 0.15], parent: mwDoorPivot, interactable: mwInteract });
     }
-    box(0.185, 0.055, 0.182, 0.115, 0.028, 0.010, 'clothesFabric', { color: [0.18, 0.76, 0.38], parent: mwRoot, interactable: mwInteract }); // Start button
     // Warm Cavity Bulb & Point Light inside Microwave
-    const mwBulb = box(-0.08, 0.295, 0, 0.08, 0.015, 0.08, 'lampGlow', { color: [1.0, 0.75, 0.35], emissive: 0.0, dynamic: true, parent: mwRoot });
+    const mwBulb = box(-0.08, 0.285, 0, 0.08, 0.015, 0.08, 'lampGlow', { color: [1.0, 0.75, 0.35], emissive: 0.0, dynamic: true, parent: mwRoot });
     const mwLight = engine.addLight([3.55, 1.08, -0.17], [1.0, 0.72, 0.32], 2.2, false);
     // Spinning Glass Turntable + Plate Inside Microwave
-    const mwTurntable = engine.addNode({ pos: [-0.08, 0.034, 0.02], dynamic: true }, mwRoot);
-    engine.addNode({ pos: [0, 0, 0], mesh: engine.cylinder(0.125, 0.125, 0.010, 20), tex: 'chromePolished', color: [0.78, 0.92, 0.96] }, mwTurntable);
+    const mwTurntable = engine.addNode({ pos: [-0.08, 0.045, 0.02], dynamic: true }, mwRoot);
+    engine.addNode({ pos: [0, 0, 0], mesh: engine.cylinder(0.115, 0.115, 0.010, 20), tex: 'chromePolished', color: [0.78, 0.92, 0.96] }, mwTurntable);
     const mwPlate = buildPlateModel(mwTurntable, mwInteract);
     mwPlate.root.pos[1] = 0.008;
     mwPlate.root.visible = false;
-    // Framed Smoked-Glass Microwave Door (with open window frame so spinning food & glow are visible!)
-    const mwDoorPivot = engine.addNode({ pos: [-0.25, 0.17, 0.175], dynamic: true }, mwRoot);
-    box(0.17,  0.125, 0, 0.34, 0.035, 0.018, 'metal', { color: [0.12, 0.13, 0.15], parent: mwDoorPivot, interactable: mwInteract }); // Top rail
-    box(0.17, -0.125, 0, 0.34, 0.035, 0.018, 'metal', { color: [0.12, 0.13, 0.15], parent: mwDoorPivot, interactable: mwInteract }); // Bottom rail
-    box(0.025, 0, 0, 0.05, 0.22, 0.018, 'metal', { color: [0.12, 0.13, 0.15], parent: mwDoorPivot, interactable: mwInteract }); // Left stile
-    box(0.315, 0, 0, 0.05, 0.22, 0.018, 'metal', { color: [0.12, 0.13, 0.15], parent: mwDoorPivot, interactable: mwInteract }); // Right stile
-    box(0.32, 0, 0.020, 0.016, 0.20, 0.020, 'chromePolished', { parent: mwDoorPivot, interactable: mwInteract }); // Chrome door handle
     redrawMWDisplay(0);
     // Outer & inner hollow walls of the fridge (facing West -X)
     box(6.22, 0.97, 0.18, 0.08, 1.94, 0.84, 'whitePorcelain', { color: [0.92, 0.96, 0.94] }); // Back outer
@@ -4059,7 +4084,11 @@
         }
       }
 
-      // Realistic 3D Microwave 7-Second Turntable & Countdown Timer
+      // Smooth 3D Microwave Door Swing + 7-Second Turntable & Countdown Timer
+      const targetMwAngle = state.microwaveDoorOpen ? -1.72 : 0.0;
+      mwDoorAngle += (targetMwAngle - mwDoorAngle) * Math.min(1, dt * 8.5);
+      if (mwDoorPivot) mwDoorPivot.rot[1] = mwDoorAngle;
+
       if (state.microwaveOn && state.powerOn && state.breakers.appliances) {
         mwBulb.emissive = 0.95;
         mwLight.enabled = true;
@@ -4071,6 +4100,7 @@
         if (state.microwaveTimer <= 0) {
           state.microwaveOn = false;
           state.mwPlate = 'hot';
+          state.microwaveDoorOpen = true;
           mwBulb.emissive = 0.0;
           mwLight.enabled = false;
           syncAllPlates();
@@ -4078,6 +4108,9 @@
           global.SoundEngine.playSwitchClick();
           callbacks.onSubtitle && callbacks.onSubtitle('🔔 DING! Comida pronta e quentinha no micro-ondas! Pegue e coloque na mesa.');
         }
+      } else if (state.microwaveDoorOpen && state.powerOn && state.breakers.appliances) {
+        mwBulb.emissive = 0.72;
+        mwLight.enabled = true;
       } else {
         mwBulb.emissive = 0.0;
         mwLight.enabled = false;

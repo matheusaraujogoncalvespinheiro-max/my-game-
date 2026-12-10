@@ -315,6 +315,7 @@
     if (modalCard) modalCard.classList.remove('win7-mode');
     modalOverlay.classList.add('hidden');
     modalOverlay.classList.remove('fullscreen-view');
+    if (exterior && exterior.setGuardTalking) exterior.setGuardTalking(false);
   }
 
   modalClose.addEventListener('click', closeModal);
@@ -525,7 +526,7 @@
   let savedPeepholeCam = null;
 
   function isPlayerOutside(px, py, pz) {
-    if (py < -1.5) return false; // Basement
+    if (py < -1.5 && pz < 15.0) return false; // House Basement
     // Inside real rooms check
     for (const r of house.state.rooms) {
       if (r.id === 'basement') continue;
@@ -545,6 +546,7 @@
       });
       return;
     }
+    if (exterior && exterior.setGuardTalking) exterior.setGuardTalking(true);
     openModal({
       title: 'VIGIA NA JANELA DA GUARITA',
       desc: 'O vigia espia pela janela iluminada da guarita:\n“Cara, que noite pesada... tá tudo quieto demais lá dentro do Hospital.”',
@@ -1725,6 +1727,37 @@ Data do último backup: 14/11/2009
   const btnDevWater = document.getElementById('dev-water');
   const btnDevScNext = document.getElementById('dev-sc-next');
   const btnDevMaxPower = document.getElementById('dev-maxpower');
+  const btnDevUnlockAll = document.getElementById('dev-unlock-all');
+
+  function devUnlockAllAndGiveItems(silent) {
+    // Give all keys, flashlights, batteries, food, water, jerrycan & elevator parts!
+    inventory.hasGateKey = true;
+    inventory.hasFlashlight = true;
+    engine.player.hasFlashlight = true;
+    inventory.flashlights = [1, 2, 3];
+    inventory.activeFlashlightId = 3;
+    inventory.batteries.green = Math.max(inventory.batteries.green, 5);
+    inventory.batteries.red = Math.max(inventory.batteries.red, 5);
+    inventory.batteries.blue = Math.max(inventory.batteries.blue, 5);
+    inventory.activeBattery = { type: 'blue', currentW: 100, maxW: 100 };
+    inventory.potinhos = Math.max(inventory.potinhos, 3);
+    inventory.waterBottles = Math.max(inventory.waterBottles, 3);
+    vitals.health = vitals.maxHealth;
+    vitals.hunger = 100;
+    vitals.thirst = 100;
+    vitals.battery = 100;
+    if (house && house.state) {
+      house.state.frontDoorLocked = false;
+      house.state.bathroomDoorLocked = false;
+      if (house.setPowerEnabled) house.setPowerEnabled(true);
+    }
+    if (exterior && exterior.unlockAllDev) exterior.unlockAllDev();
+    updateVitalsAndInventoryUI();
+    updateDevPanelUI();
+    if (!silent) {
+      showSubtitle('🔓 [DEV] Tudo desbloqueado! Chave, 2 Engrenagens, Mola, Fiação, Lanternas, Pilhas, Galão 100% e Elevador prontos!');
+    }
+  }
 
   function updateDevPanelUI() {
     if (!devStatusEl) return;
@@ -1751,16 +1784,18 @@ Data do último backup: 14/11/2009
     const willOpen = devPanel.classList.contains('hidden');
     devPanel.classList.toggle('hidden');
     if (btnDev) btnDev.classList.toggle('active', willOpen);
-    // Automatically enable crystal-clear vision & mob immunity when entering Dev Mode (and restore when closing!)
+    // Automatically enable crystal-clear vision, mob immunity & unlock all items/doors/elevator when entering Dev Mode!
     engine.player.devFullbright = willOpen;
     engine.player.devGhost = willOpen;
-    if (!willOpen && engine.player.noclip) {
+    if (willOpen) {
+      devUnlockAllAndGiveItems(true);
+    } else if (engine.player.noclip) {
       engine.player.noclip = false;
       engine.player.vy = 0;
     }
     updateDevPanelUI();
     showSubtitle(willOpen
-      ? '🛠️ Modo Desenvolvedor ATIVO: Visão nítida ligada e mobs ignoram você!'
+      ? '🛠️ Modo Desenvolvedor ATIVO: Visão nítida, mobs ignoram, tudo desbloqueado + chave, molas, engrenagens, fiação e itens na mão!'
       : '🛠️ Modo Desenvolvedor fechado (iluminação e IA dos mobs restauradas).'
     );
     if (willOpen && document.pointerLockElement) document.exitPointerLock();
@@ -1823,7 +1858,7 @@ Data do último backup: 14/11/2009
     exterior.state.powerOn = true;
     exterior.state.hospitalFuel = 100;
     exterior.state.hospitalPowerOn = true;
-    house.setPower(true);
+    if (house.setPowerEnabled) house.setPowerEnabled(true);
     vitals.health = vitals.maxHealth;
     vitals.hunger = 100;
     vitals.thirst = 100;
@@ -1831,6 +1866,7 @@ Data do último backup: 14/11/2009
     updateVitalsAndInventoryUI();
     showSubtitle('⚡ [DEV] Geradores da Casa e HGP, Lanterna e Vida em 100%!');
   });
+  if (btnDevUnlockAll) btnDevUnlockAll.addEventListener('click', () => devUnlockAllAndGiveItems(false));
   const bindTp = (id, x, y, z, yaw, msg) => {
     const el = document.getElementById(id);
     if (el) el.addEventListener('click', () => {
@@ -1959,7 +1995,7 @@ Data do último backup: 14/11/2009
       }
       return exterior.state.areas.find((a) => a.id === 'clearing') || { id: 'clearing', name: 'Estrada / Pátio HGP', floor: 'dirt' };
     }
-    if (py < -1.5) return house.state.rooms.find((r) => r.id === 'basement');
+    if (py < -1.5 && pz < 15.0) return house.state.rooms.find((r) => r.id === 'basement');
     for (const r of house.state.rooms) {
       if (r.id === 'basement') continue;
       if (px >= r.x1 - 0.15 && px <= r.x2 + 0.15 && pz >= r.z1 - 0.15 && pz <= r.z2 + 0.15) {
