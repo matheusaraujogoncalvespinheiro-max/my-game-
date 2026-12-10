@@ -22,7 +22,6 @@
   const btnCycleText = document.getElementById('btn-cycle-text');
   const btnFlashlight = document.getElementById('btn-flashlight');
   const btnKnock = document.getElementById('btn-knock');
-  const btnMap = document.getElementById('btn-map');
   const btnInventory = document.getElementById('btn-inventory');
   const invBadgeCountEl = document.getElementById('inv-badge-count');
   const btnCharacter = document.getElementById('btn-character');
@@ -47,11 +46,8 @@
   const backpackSlotsEl = document.getElementById('backpack-slots');
   const backpackActionsEl = document.getElementById('backpack-actions');
   const invEmptyEl = document.getElementById('inventory-empty');
-
-  const minimapPanel = document.getElementById('minimap-panel');
-  const minimapCanvas = document.getElementById('minimap-canvas');
-  const minimapCtx = minimapCanvas.getContext('2d');
-  const roomPillsEl = document.getElementById('room-pills');
+  const gamepadBadgeEl = document.getElementById('gamepad-badge');
+  const mobileControlsEl = document.getElementById('mobile-controls');
 
   const modalOverlay = document.getElementById('modal-overlay');
   const modalCard = document.getElementById('modal-card');
@@ -1654,8 +1650,6 @@ Data do último backup: 14/11/2009
       toggleFlashlight();
     } else if (k === 'b') {
       triggerKnock();
-    } else if (k === 'm') {
-      minimapPanel.classList.toggle('hidden');
     } else if (k === 'i') {
       inventoryPanel.classList.toggle('hidden');
       btnInventory.classList.toggle('active', !inventoryPanel.classList.contains('hidden'));
@@ -1959,7 +1953,6 @@ Data do último backup: 14/11/2009
   btnCycle.addEventListener('click', toggleDayNight);
   btnFlashlight.addEventListener('click', toggleFlashlight);
   btnKnock.addEventListener('click', triggerKnock);
-  btnMap.addEventListener('click', () => minimapPanel.classList.toggle('hidden'));
 
   btnSound.addEventListener('click', () => {
     Sound.setMuted(!Sound.muted);
@@ -2005,180 +1998,272 @@ Data do último backup: 14/11/2009
     return house.state.rooms[0];
   }
 
-  let pillMap = new Map();
-  function rebuildRoomPills() {
-    roomPillsEl.innerHTML = '';
-    pillMap = new Map();
-    const list = activeScene === 'cena2' ? exterior.state.areas : house.state.rooms;
-    list.forEach((r) => {
-      const btn = document.createElement('button');
-      btn.className = 'room-pill';
-      btn.textContent = r.name.replace(' Principal', '');
-      btn.addEventListener('click', () => {
-        Sound.unlock();
-        engine.player.x = r.spawn[0];
-        engine.player.y = r.spawn[1];
-        engine.player.z = r.spawn[2];
-        engine.player.yaw = r.spawn[3];
-        engine.player.pitch = -0.04;
-        if (activeScene === 'house' && r.id === 'basement') {
-          house.state.rugMoved = true;
-          house.state.trapdoorOpen = true;
-        }
-        showSubtitle(`Movido para: ${r.name}.`);
-      });
-      roomPillsEl.appendChild(btn);
-      pillMap.set(r.id, btn);
-    });
+  // --- MOBILE TOUCH CONTROLS (Virtual Thumbstick + Right-Side Look + Action Buttons) ---
+  const touchInput = { fwd: 0, strafe: 0, sprint: false };
+  const isTouchDevice = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0) ||
+    (window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+  if (isTouchDevice && mobileControlsEl) {
+    mobileControlsEl.classList.remove('hidden');
+    const joyZone = document.getElementById('touch-joy-zone');
+    const joyKnob = document.getElementById('touch-joy-knob');
+    const mobInteract = document.getElementById('mob-interact');
+    const mobFlash = document.getElementById('mob-flash');
+    const mobSprint = document.getElementById('mob-sprint');
+    const mobCrouch = document.getElementById('mob-crouch');
+    const mobInv = document.getElementById('mob-inv');
 
-    if (activeScene === 'cena2') {
-      const backBtn = document.createElement('button');
-      backBtn.className = 'room-pill';
-      backBtn.style.flex = '1 1 100%';
-      backBtn.textContent = '🏠 Ir para o Corredor';
-      backBtn.addEventListener('click', () => {
+    let joyTouchId = null;
+    let joyCenterX = 0, joyCenterY = 0;
+    const JOY_MAX_R = 44;
+
+    if (joyZone && joyKnob) {
+      joyZone.addEventListener('touchstart', (e) => {
+        if (joyTouchId !== null) return;
+        const t = e.changedTouches[0];
+        if (!t) return;
+        e.preventDefault();
         Sound.unlock();
-        engine.player.x = 0;
-        engine.player.y = 0;
-        engine.player.z = 3.2;
-        engine.player.yaw = 0;
-        engine.player.pitch = -0.04;
-        showSubtitle('Movido para: Corredor Principal.');
-      });
-      roomPillsEl.appendChild(backBtn);
+        joyTouchId = t.identifier;
+        const r = joyZone.getBoundingClientRect();
+        joyCenterX = r.left + r.width * 0.5;
+        joyCenterY = r.top + r.height * 0.5;
+      }, { passive: false });
+
+      window.addEventListener('touchmove', (e) => {
+        if (joyTouchId === null) return;
+        for (let i = 0; i < e.changedTouches.length; i++) {
+          const t = e.changedTouches[i];
+          if (t.identifier !== joyTouchId) continue;
+          let dx = t.clientX - joyCenterX;
+          let dy = t.clientY - joyCenterY;
+          const dist = Math.hypot(dx, dy);
+          if (dist > JOY_MAX_R) {
+            dx = (dx / dist) * JOY_MAX_R;
+            dy = (dy / dist) * JOY_MAX_R;
+          }
+          joyKnob.style.transform = `translate(calc(-50% + ${dx.toFixed(1)}px), calc(-50% + ${dy.toFixed(1)}px))`;
+          touchInput.strafe = Math.abs(dx) > 5 ? (dx / JOY_MAX_R) : 0;
+          touchInput.fwd = Math.abs(dy) > 5 ? (-dy / JOY_MAX_R) : 0;
+        }
+      }, { passive: true });
+
+      const endJoy = (e) => {
+        if (joyTouchId === null) return;
+        for (let i = 0; i < e.changedTouches.length; i++) {
+          if (e.changedTouches[i].identifier === joyTouchId) {
+            joyTouchId = null;
+            touchInput.fwd = 0;
+            touchInput.strafe = 0;
+            joyKnob.style.transform = 'translate(-50%, -50%)';
+          }
+        }
+      };
+      window.addEventListener('touchend', endJoy);
+      window.addEventListener('touchcancel', endJoy);
+    }
+
+    // Touch camera look on canvas (supports simultaneous multi-touch with left thumbstick + quick tap to interact!)
+    let lookTouchId = null, lookLastX = 0, lookLastY = 0, lookStartT = 0, lookMoved = 0;
+    canvas.addEventListener('touchstart', (e) => {
+      if (!modalOverlay.classList.contains('hidden')) return;
+      for (let i = 0; i < e.changedTouches.length; i++) {
+        const t = e.changedTouches[i];
+        if (t.identifier === joyTouchId || lookTouchId !== null) continue;
+        Sound.unlock();
+        lookTouchId = t.identifier;
+        lookLastX = t.clientX;
+        lookLastY = t.clientY;
+        lookStartT = performance.now();
+        lookMoved = 0;
+        break;
+      }
+    }, { passive: true });
+
+    canvas.addEventListener('touchmove', (e) => {
+      if (lookTouchId === null || !modalOverlay.classList.contains('hidden')) return;
+      for (let i = 0; i < e.changedTouches.length; i++) {
+        const t = e.changedTouches[i];
+        if (t.identifier !== lookTouchId) continue;
+        e.preventDefault();
+        const dx = t.clientX - lookLastX;
+        const dy = t.clientY - lookLastY;
+        lookLastX = t.clientX;
+        lookLastY = t.clientY;
+        lookMoved += Math.hypot(dx, dy);
+        engine.player.yaw -= dx * 0.0052;
+        engine.player.pitch = clamp(engine.player.pitch - dy * 0.0046, -1.35, 1.35);
+      }
+    }, { passive: false });
+
+    const endLook = (e) => {
+      if (lookTouchId === null) return;
+      for (let i = 0; i < e.changedTouches.length; i++) {
+        if (e.changedTouches[i].identifier === lookTouchId) {
+          const quickTap = lookMoved < 12 && (performance.now() - lookStartT) < 260;
+          lookTouchId = null;
+          if (quickTap && modalOverlay.classList.contains('hidden') && engine.hoveredTarget && engine.hoveredTarget.interactable) {
+            engine.hoveredTarget.interactable.onInteract();
+          }
+        }
+      }
+    };
+    canvas.addEventListener('touchend', endLook);
+    canvas.addEventListener('touchcancel', endLook);
+
+    if (mobInteract) mobInteract.addEventListener('click', () => {
+      Sound.unlock();
+      if (engine.hoveredTarget && engine.hoveredTarget.interactable) {
+        engine.hoveredTarget.interactable.onInteract();
+      }
+    });
+    if (mobFlash) mobFlash.addEventListener('click', () => { Sound.unlock(); toggleFlashlight(); });
+    if (mobSprint) mobSprint.addEventListener('click', () => {
+      touchInput.sprint = !touchInput.sprint;
+      mobSprint.classList.toggle('active', touchInput.sprint);
+    });
+    if (mobCrouch) mobCrouch.addEventListener('click', () => {
+      engine.player.crouch = !engine.player.crouch;
+      mobCrouch.classList.toggle('active', engine.player.crouch);
+    });
+    if (mobInv) mobInv.addEventListener('click', () => {
+      inventoryPanel.classList.toggle('hidden');
+      btnInventory.classList.toggle('active', !inventoryPanel.classList.contains('hidden'));
+      mobInv.classList.toggle('active', !inventoryPanel.classList.contains('hidden'));
+    });
+  }
+
+  // --- XBOX & PLAYSTATION 4 (DUALSHOCK 4 / DUALSENSE) GAMEPAD API SUPPORT ---
+  const gpInput = { fwd: 0, strafe: 0, sprint: false, up: false, down: false };
+  const gpPrevBtns = {};
+  let gpModalIdx = 0;
+  let activeGamepadType = null;
+
+  function detectGamepadBrand(idStr) {
+    const s = (idStr || '').toLowerCase();
+    if (/dualshock|dualsense|wireless controller|054c|playstation|ps4|ps5/.test(s)) return 'PS4';
+    if (/xbox|xinput|045e|microsoft/.test(s)) return 'Xbox';
+    return 'Controle';
+  }
+
+  function refreshGamepadBadge(gp) {
+    if (!gamepadBadgeEl) return;
+    if (gp) {
+      activeGamepadType = detectGamepadBrand(gp.id);
+      gamepadBadgeEl.textContent = activeGamepadType === 'PS4' ? '🎮 PS4' : (activeGamepadType === 'Xbox' ? '🎮 XBOX' : '🎮 CONTROLE');
+      gamepadBadgeEl.classList.remove('hidden');
+    } else {
+      activeGamepadType = null;
+      gamepadBadgeEl.classList.add('hidden');
     }
   }
-  rebuildRoomPills();
 
-  function drawMinimap(currentRoomId) {
-    const ctx = minimapCtx;
-    const w = minimapCanvas.width;
-    const h = minimapCanvas.height;
-    ctx.clearRect(0, 0, w, h);
+  window.addEventListener('gamepadconnected', (e) => {
+    refreshGamepadBadge(e.gamepad);
+    const brand = detectGamepadBrand(e.gamepad.id);
+    const hint = brand === 'PS4'
+      ? '✕ Interagir • ○ Agachar/Voltar • □ Lanterna • △ Mochila • L3/L2 Correr'
+      : 'A Interagir • B Agachar/Voltar • X Lanterna • Y Mochila • L3/LT Correr';
+    showSubtitle(`🎮 Controle ${brand} conectado! (${hint})`);
+  });
+  window.addEventListener('gamepaddisconnected', () => {
+    refreshGamepadBadge(null);
+    gpInput.fwd = 0; gpInput.strafe = 0; gpInput.sprint = false; gpInput.up = false; gpInput.down = false;
+    showSubtitle('🎮 Controle desconectado.');
+  });
 
-    if (activeScene === 'cena2') {
-      // Full Unified Outdoor Map: X in [-20, +20], Z in [-14, +39]
-      const scale = Math.min((w - 16) / 38, (h - 16) / 54);
-      const ox = w * 0.50;
-      const oz = 14 * scale + 8;
-      const tx = (x) => ox + x * scale;
-      const tz = (z) => oz + z * scale;
+  function getActiveGamepad() {
+    if (!navigator.getGamepads) return null;
+    const list = navigator.getGamepads();
+    if (!list) return null;
+    for (let i = 0; i < list.length; i++) {
+      if (list[i] && list[i].connected) return list[i];
+    }
+    return null;
+  }
 
-      // Exterior grass grounds & dirt road
-      ctx.fillStyle = 'rgba(22, 42, 26, 0.55)';
-      ctx.fillRect(tx(-19.5), tz(-14), 39 * scale, 52 * scale);
-      ctx.fillStyle = 'rgba(92, 74, 52, 0.65)';
-      ctx.fillRect(tx(-1.8), tz(7.4), 3.6 * scale, 22.0 * scale);
+  function pollGamepad(dt) {
+    const gp = getActiveGamepad();
+    if (!gp) {
+      gpInput.fwd = 0; gpInput.strafe = 0; gpInput.sprint = false; gpInput.up = false; gpInput.down = false;
+      return;
+    }
+    if (!activeGamepadType) refreshGamepadBadge(gp);
 
-      // House concrete sidewalk perimeter
-      ctx.fillStyle = 'rgba(60, 82, 70, 0.55)';
-      ctx.fillRect(tx(-9.8), tz(-12.6), 19.0 * scale, 21.6 * scale);
+    const btnPressed = (idx) => !!(gp.buttons[idx] && (gp.buttons[idx].pressed || gp.buttons[idx].value > 0.5));
+    const btnJustPressed = (idx) => {
+      const nowP = btnPressed(idx);
+      const wasP = !!gpPrevBtns[idx];
+      gpPrevBtns[idx] = nowP;
+      return nowP && !wasP;
+    };
 
-      // House interior rooms
-      for (const r of house.state.rooms) {
-        if (r.id === 'basement') continue;
-        ctx.fillStyle = 'rgba(12, 26, 20, 0.90)';
-        ctx.fillRect(tx(r.x1), tz(r.z1), (r.x2 - r.x1) * scale, (r.z2 - r.z1) * scale);
-        ctx.strokeStyle = 'rgba(74, 214, 152, 0.45)';
-        ctx.lineWidth = 1;
-        ctx.strokeRect(tx(r.x1), tz(r.z1), (r.x2 - r.x1) * scale, (r.z2 - r.z1) * scale);
+    const dz = (v, d = 0.16) => (Math.abs(v) < d ? 0 : ((Math.abs(v) - d) / (1 - d)) * Math.sign(v));
+    const lx = dz(gp.axes[0] || 0, 0.16);
+    const ly = dz(gp.axes[1] || 0, 0.16);
+    const rx = dz(gp.axes[2] || 0, 0.15);
+    const ry = dz(gp.axes[3] || 0, 0.15);
+
+    const modalOpen = !modalOverlay.classList.contains('hidden');
+    if (modalOpen) {
+      gpInput.fwd = 0; gpInput.strafe = 0; gpInput.sprint = false;
+      const choiceBtns = modalChoices ? Array.from(modalChoices.querySelectorAll('button')) : [];
+      if (choiceBtns.length > 0) {
+        if (btnJustPressed(12)) gpModalIdx = (gpModalIdx - 1 + choiceBtns.length) % choiceBtns.length;
+        if (btnJustPressed(13)) gpModalIdx = (gpModalIdx + 1) % choiceBtns.length;
+        gpModalIdx = Math.max(0, Math.min(choiceBtns.length - 1, gpModalIdx));
+        choiceBtns.forEach((b, i) => b.classList.toggle('gp-selected', i === gpModalIdx));
+        if (btnJustPressed(0)) { Sound.unlock(); choiceBtns[gpModalIdx].click(); }
       }
-
-      // Power Generator marker (at back of house: x = 0, z = -10.82)
-      const genColor = !exterior.state.powerOn ? '#ff3b30' : (exterior.state.fuel <= 22 ? '#ffaa2b' : '#45f59c');
-      ctx.fillStyle = genColor;
-      ctx.fillRect(tx(-0.85), tz(-11.35), 1.7 * scale, 1.05 * scale);
-
-      // 200L Gasoline Drum marker
-      ctx.fillStyle = '#e24438';
-      ctx.beginPath();
-      ctx.arc(tx(-4.4), tz(11.8), 2.6, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Parked 3D Car, Graffiti Wall, Flickering Streetlight, Guarita & HGP Hospital
-      ctx.fillStyle = '#3c8dc2';
-      ctx.fillRect(tx(-3.5), tz(14.5), 1.9 * scale, 4.0 * scale);
-      ctx.fillStyle = '#d14b3c';
-      ctx.fillRect(tx(2.8), tz(12.2), 3.2 * scale, 1.0 * scale);
-      ctx.fillStyle = '#d8ff9c';
-      ctx.beginPath();
-      ctx.arc(tx(1.6), tz(24.5), 2.5, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#8b9990';
-      ctx.fillRect(tx(-4.4), tz(26.5), 2.3 * scale, 2.2 * scale);
-      ctx.fillStyle = 'rgba(69, 245, 156, 0.35)';
-      ctx.fillRect(tx(-8.7), tz(33.5), 13.8 * scale, 5.4 * scale);
-      ctx.strokeStyle = '#45f59c';
-      ctx.strokeRect(tx(-8.7), tz(33.5), 13.8 * scale, 5.4 * scale);
-
-      // Player dot & look cone
-      const px = tx(engine.player.x);
-      const pz = tz(engine.player.z);
-      const fwd = engine.getForwardDir();
-      const ang = Math.atan2(fwd[2], fwd[0]);
-      ctx.fillStyle = 'rgba(127, 255, 224, 0.28)';
-      ctx.beginPath();
-      ctx.moveTo(px, pz);
-      ctx.arc(px, pz, 14, ang - 0.45, ang + 0.45);
-      ctx.closePath();
-      ctx.fill();
-      ctx.fillStyle = '#7fffe0';
-      ctx.beginPath();
-      ctx.arc(px, pz, 3.6, 0, Math.PI * 2);
-      ctx.fill();
+      if (btnJustPressed(1) || btnJustPressed(9)) closeModal();
+      [2, 3, 4, 5, 7, 14, 15].forEach(btnJustPressed);
       return;
     }
 
-    // Map world X [-7.6, 7.0] -> [10, w-10], Z [-10.4, 6.6] -> [10, h-10]
-    const scale = 14.5;
-    const ox = w * 0.52;
-    const oz = 160;
-    const tx = (x) => ox + x * scale;
-    const tz = (z) => oz + z * scale;
+    gpInput.strafe = lx;
+    gpInput.fwd = -ly;
+    gpInput.sprint = btnPressed(10) || btnPressed(6); // L3 or LT/L2
+    gpInput.up = btnPressed(12);
+    gpInput.down = btnPressed(13);
 
-    // Rooms
-    for (const r of house.state.rooms) {
-      if (r.id === 'basement' && engine.player.y > -1.5) continue;
-      const rx = tx(r.x1);
-      const rz = tz(r.z1);
-      const rw = (r.x2 - r.x1) * scale;
-      const rh = (r.z2 - r.z1) * scale;
-      ctx.fillStyle = r.id === currentRoomId ? 'rgba(62, 224, 143, 0.22)' : 'rgba(18, 44, 31, 0.45)';
-      ctx.fillRect(rx, rz, rw, rh);
-      ctx.strokeStyle = r.id === currentRoomId ? '#7fffe0' : 'rgba(74, 214, 152, 0.45)';
-      ctx.lineWidth = 1.2;
-      ctx.strokeRect(rx, rz, rw, rh);
+    if (rx !== 0 || ry !== 0) {
+      const rxCurve = rx * Math.abs(rx) * 0.6 + rx * 0.4;
+      const ryCurve = ry * Math.abs(ry) * 0.6 + ry * 0.4;
+      engine.player.yaw -= rxCurve * 2.45 * dt;
+      engine.player.pitch = clamp(engine.player.pitch - ryCurve * 1.95 * dt, -1.35, 1.35);
     }
 
-    // Doors indicator dots
-    for (const d of house.state.doors) {
-      const p = d.pivot.pos;
-      ctx.fillStyle = d.open ? '#3ee08f' : '#e9a84a';
-      ctx.beginPath();
-      ctx.arc(tx(p[0]), tz(p[2]), 3, 0, Math.PI * 2);
-      ctx.fill();
+    if (btnJustPressed(0) || btnJustPressed(7)) {
+      Sound.unlock();
+      if (engine.hoveredTarget && engine.hoveredTarget.interactable) {
+        engine.hoveredTarget.interactable.onInteract();
+      }
     }
-
-    // Player dot & look cone
-    const px = tx(engine.player.x);
-    const pz = tz(engine.player.z);
-    const fwd = engine.getForwardDir();
-    const ang = Math.atan2(fwd[2], fwd[0]);
-
-    ctx.fillStyle = 'rgba(127, 255, 224, 0.25)';
-    ctx.beginPath();
-    ctx.moveTo(px, pz);
-    ctx.arc(px, pz, 18, ang - 0.45, ang + 0.45);
-    ctx.closePath();
-    ctx.fill();
-
-    ctx.fillStyle = '#7fffe0';
-    ctx.beginPath();
-    ctx.arc(px, pz, 3.8, 0, Math.PI * 2);
-    ctx.fill();
+    if (btnJustPressed(1)) {
+      if (house.state.inBathtub && house.exitBathtub) house.exitBathtub();
+      else if (peepholeActive) exitPeephole();
+      else engine.player.crouch = !engine.player.crouch;
+    }
+    if (btnJustPressed(2)) { Sound.unlock(); toggleFlashlight(); }
+    if (btnJustPressed(3)) {
+      inventoryPanel.classList.toggle('hidden');
+      btnInventory.classList.toggle('active', !inventoryPanel.classList.contains('hidden'));
+    }
+    if (btnJustPressed(4)) {
+      Sound.unlock();
+      if (house.state.hasRemoteInHand && house.changeTVChannel) house.changeTVChannel(-1);
+      else cycleFlashlightType();
+    }
+    if (btnJustPressed(5)) {
+      Sound.unlock();
+      if (house.state.hasRemoteInHand && house.changeTVChannel) house.changeTVChannel(1);
+      else equipNextBattery(true);
+    }
+    if (btnJustPressed(14)) { Sound.unlock(); eatPotinho(); }
+    if (btnJustPressed(15)) { Sound.unlock(); drinkWaterBottle(); }
+    if (btnJustPressed(9)) { Sound.unlock(); toggleDayNight(false); }
   }
 
-  // Main Animation Loop (with cached DOM state & throttled minimap to prevent layout/paint overhead!)
+  // Main Animation Loop (with cached DOM state for smooth high-FPS rendering!)
   let lastT = performance.now();
   let stepAccum = 0;
   let lastFuelStr = '';
@@ -2187,21 +2272,25 @@ Data do último backup: 14/11/2009
   let lastPromptStr = '';
   let lastPromptVis = false;
   let lastRoomId = '';
-  let lastMinimapMs = 0;
-  let lastMinimapX = -999, lastMinimapZ = -999, lastMinimapYaw = -999;
 
   function tick(now) {
     const dt = Math.min(0.05, (now - lastT) / 1000);
     lastT = now;
 
+    // Poll connected Xbox / PS4 controller every frame
+    pollGamepad(dt);
+
     // Movement when no modal or peephole is open
     if (modalOverlay.classList.contains('hidden') && !peepholeActive) {
-      let fwdInput = 0;
-      let strafeInput = 0;
+      let fwdInput = touchInput.fwd + gpInput.fwd;
+      let strafeInput = touchInput.strafe + gpInput.strafe;
       if (keys['w'] || keys['arrowup']) fwdInput += 1;
       if (keys['s'] || keys['arrowdown']) fwdInput -= 1;
       if (keys['d'] || keys['arrowright']) strafeInput += 1;
       if (keys['a'] || keys['arrowleft']) strafeInput -= 1;
+      fwdInput = clamp(fwdInput, -1, 1);
+      strafeInput = clamp(strafeInput, -1, 1);
+      const isSprinting = !!(keys['shift'] || touchInput.sprint || gpInput.sprint);
 
       if (house.state.inBathtub) {
         // Keep player inside bathtub until pressing [H] or clicking Sair / Banheira
@@ -2210,7 +2299,7 @@ Data do último backup: 14/11/2009
         engine.player.vy = 0;
         engine.player.z = 3.16;
       } else {
-        if (fwdInput !== 0 || strafeInput !== 0) {
+        if (Math.abs(fwdInput) > 0.01 || Math.abs(strafeInput) > 0.01) {
           const yaw = engine.player.yaw;
           const fx = -Math.sin(yaw);
           const fz = -Math.cos(yaw);
@@ -2219,18 +2308,19 @@ Data do último backup: 14/11/2009
 
           let mx = fx * fwdInput + rx * strafeInput;
           let mz = fz * fwdInput + rz * strafeInput;
+          const rawMag = Math.min(1, Math.hypot(fwdInput, strafeInput));
           const len = Math.hypot(mx, mz) || 1;
-          const speed = engine.player.noclip
-            ? (keys['shift'] ? 10.5 : 5.6)
-            : (keys['shift'] ? 4.2 : 2.75) * (engine.player.crouch ? 0.6 : 1.0);
+          const speed = (engine.player.noclip
+            ? (isSprinting ? 10.5 : 5.6)
+            : (isSprinting ? 4.2 : 2.75) * (engine.player.crouch ? 0.6 : 1.0)) * rawMag;
           mx = (mx / len) * speed * dt;
           mz = (mz / len) * speed * dt;
 
           engine.movePlayer(mx, mz);
 
           if (!engine.player.noclip) {
-            engine.bobPhase += dt * (keys['shift'] ? 12 : 8.5);
-            stepAccum += dt * (keys['shift'] ? 2.5 : 1.8);
+            engine.bobPhase += dt * (isSprinting ? 12 : 8.5) * rawMag;
+            stepAccum += dt * (isSprinting ? 2.5 : 1.8) * rawMag;
             if (stepAccum >= 0.85) {
               stepAccum = 0;
               const room = getCurrentRoom();
@@ -2239,14 +2329,14 @@ Data do último backup: 14/11/2009
           }
         }
 
-        // Developer Mode Noclip 3D free-flight (W/S flies along camera pitch too, Space rises, Q/C/Z/Ctrl/Alt descends!)
+        // Developer Mode Noclip 3D free-flight (W/S flies along camera pitch too, Space/D-Up rises, Q/C/Z/Ctrl/Alt/D-Down descends!)
         if (engine.player.noclip) {
-          const vSpd = keys['shift'] ? 9.5 : 5.4;
+          const vSpd = isSprinting ? 9.5 : 5.4;
           if (fwdInput !== 0) {
             engine.player.y += Math.sin(engine.player.pitch || 0) * fwdInput * vSpd * dt;
           }
-          if (keys[' ']) engine.player.y += vSpd * dt;
-          if (keys['c'] || keys['q'] || keys['z'] || keys['control'] || keys['alt']) {
+          if (keys[' '] || gpInput.up) engine.player.y += vSpd * dt;
+          if (keys['c'] || keys['q'] || keys['z'] || keys['control'] || keys['alt'] || gpInput.down) {
             engine.player.y -= vSpd * dt;
           }
           engine.player.vy = 0;
@@ -2431,7 +2521,6 @@ Data do último backup: 14/11/2009
     const nextScene = nowOutside ? 'cena2' : 'house';
     if (!peepholeActive && nextScene !== activeScene) {
       activeScene = nextScene;
-      rebuildRoomPills();
     }
     const targetFogNight = (nowOutside || (house.state.frontDoor && house.state.frontDoor.open && engine.player.z > 2.2)) ? 0.022 : 0.044;
     const targetFogDay = nowOutside ? 0.014 : 0.026;
@@ -2566,28 +2655,12 @@ Data do último backup: 14/11/2009
       promptEl.classList.add('hidden');
     }
 
-    // Room HUD + Throttled Minimap (~15fps or when player actually moves/turns)
+    // Room HUD update
     if (!peepholeActive) {
       const room = getCurrentRoom();
-      if (room) {
-        const roomChanged = room.id !== lastRoomId;
-        if (roomChanged) {
-          lastRoomId = room.id;
-          roomNameEl.textContent = room.name.toUpperCase();
-          pillMap.forEach((btn, id) => btn.classList.toggle('current', id === room.id));
-        }
-        const moved = (
-          Math.abs(engine.player.x - lastMinimapX) > 0.04 ||
-          Math.abs(engine.player.z - lastMinimapZ) > 0.04 ||
-          Math.abs(engine.player.yaw - lastMinimapYaw) > 0.03
-        );
-        if (roomChanged || ((now - lastMinimapMs >= 75) && (moved || now - lastMinimapMs >= 400))) {
-          lastMinimapMs = now;
-          lastMinimapX = engine.player.x;
-          lastMinimapZ = engine.player.z;
-          lastMinimapYaw = engine.player.yaw;
-          drawMinimap(room.id);
-        }
+      if (room && room.id !== lastRoomId) {
+        lastRoomId = room.id;
+        roomNameEl.textContent = room.name.toUpperCase();
       }
     }
 

@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <title>Eu Não Sou Um HGP — Casa (No, I'm Not a Human)</title>
   <link rel="stylesheet" href="styles.css">
 </head>
@@ -21,6 +21,7 @@
         <span id="room-name">CORREDOR PRINCIPAL</span>
         <span class="sep">|</span>
         <span id="time-label">NOITE</span>
+        <span id="gamepad-badge" class="gamepad-badge hidden">🎮 CONTROLE</span>
       </div>
 
       <div class="hud-actions">
@@ -32,9 +33,6 @@
         </button>
         <button id="btn-knock" class="hud-btn" title="Simular batida na porta da frente (Tecla B)">
           🚪 Bater na Porta [B]
-        </button>
-        <button id="btn-map" class="hud-btn" title="Mostrar/ocultar mapa da casa (Tecla M)">
-          🗺 Mapa [M]
         </button>
         <button id="btn-inventory" class="hud-btn active" title="Mostrar/ocultar mochila (Tecla I)">
           🎒 Mochila [I] (<span id="inv-badge-count">0/5</span>)
@@ -153,25 +151,33 @@
       </div>
     </div>
 
-    <!-- Minimap & Quick Teleport Panel -->
-    <aside id="minimap-panel" class="minimap-panel">
-      <div class="minimap-header">
-        <span>PLANTA DA CASA</span>
-        <small>Clique p/ ir ao cômodo</small>
+    <!-- Mobile Touch Controls (auto-shown on phones/tablets, hidden on desktop) -->
+    <div id="mobile-controls" class="mobile-controls hidden" aria-label="Controles Touch">
+      <div id="touch-joy-zone" class="touch-joy-zone">
+        <div id="touch-joy-base" class="touch-joy-base">
+          <div id="touch-joy-knob" class="touch-joy-knob"></div>
+        </div>
       </div>
-      <canvas id="minimap-canvas" width="240" height="270"></canvas>
-      <div class="room-pills" id="room-pills"></div>
-    </aside>
+      <div class="mob-actions">
+        <button id="mob-interact" class="mob-btn mob-btn-primary" type="button">✋ INTERAGIR</button>
+        <div class="mob-actions-row">
+          <button id="mob-flash" class="mob-btn" type="button">🔦</button>
+          <button id="mob-sprint" class="mob-btn" type="button">🏃</button>
+          <button id="mob-crouch" class="mob-btn" type="button">⬇</button>
+          <button id="mob-inv" class="mob-btn" type="button">🎒</button>
+        </div>
+      </div>
+    </div>
 
     <!-- Controls Help Bar -->
     <footer class="hud-bottom">
       <div class="controls-hint">
-        <span><b>WASD / Setas</b>: Andar</span>
-        <span><b>Arrastar Mouse</b> ou <b>Clique em Modo FPS</b>: Olhar</span>
-        <span><b>Clique / E</b>: Interagir (Portas, Cortinas, Objetos)</span>
-        <span><b>F</b>: Lanterna</span>
-        <span><b>I / 1</b>: Inventário / Comer</span>
-        <span><b>Shift</b>: Correr</span>
+        <span><b>WASD / Analógico</b>: Andar</span>
+        <span><b>Mouse / Analógico Dir. / Toque</b>: Olhar</span>
+        <span><b>E / A / ✕</b>: Interagir</span>
+        <span><b>F / X / □</b>: Lanterna</span>
+        <span><b>I / Y / △</b>: Mochila</span>
+        <span><b>Shift / L3</b>: Correr</span>
       </div>
     </footer>
 

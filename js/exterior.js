@@ -1106,7 +1106,11 @@
           color: col,
           parent: root
         });
-        if (interact) bNode.interactable = interact;
+        if (interact) {
+          bNode.interactable = interact;
+          // Generous invisible hitbox so raycasting/clicking the bush ALWAYS registers reliably!
+          wBox(0, 0.55 * sc, 0, 1.35 * sc, 1.15 * sc, 1.35 * sc, 'metal', { noDraw: true, parent: root, interactable: interact });
+        }
       } else {
         engine.addNode({ pos: [0, 0.48 * sc, 0], scale: [1.05 * sc, 0.88 * sc, 1.02 * sc], mesh: lobeMeshA, tex: 'foliageLeaf', color: col, interactable: interact }, root);
       }
@@ -1254,30 +1258,37 @@
     });
 
     // Mato near HGP Gate Entrance (1.68, 26.8) hiding the Brass Padlock Key!
+    const entranceBushInteract = {
+      getLabel: () => {
+        const alreadyHave = state.keyFound && (!callbacks.hasGateKey || callbacks.hasGateKey() || state.gateUnlocked);
+        return alreadyHave
+          ? 'Mato Perto da Entrada (Já Vasculhado)'
+          : '🔑 Pegar Chave do Portão no Mato (Entrada do HGP)';
+      },
+      onInteract: () => {
+        const alreadyHave = state.keyFound && (!callbacks.hasGateKey || callbacks.hasGateKey() || state.gateUnlocked);
+        if (alreadyHave) {
+          callbacks.onSubtitle && callbacks.onSubtitle('Você já pegou a chave do portão escondida aqui no mato.');
+          return;
+        }
+        if (callbacks.onFindGateKey) {
+          if (!callbacks.onFindGateKey()) return;
+        }
+        state.keyFound = true;
+        setTreeVisible(keyGlintNode, false);
+      }
+    };
     const entranceBush = buildSculptedBush(1.68, 26.8, 0.96, 0.35, {
       collide: true,
       tint: [0.78, 0.96, 0.72],
-      interactable: {
-        getLabel: () => state.keyFound
-          ? 'Mato Perto da Entrada (Já Vasculhado)'
-          : '🔑 Vasculhar Mato Perto da Entrada do HGP',
-        onInteract: () => {
-          if (state.keyFound) {
-            callbacks.onSubtitle && callbacks.onSubtitle('Você já pegou a chave do portão escondida aqui no mato.');
-            return;
-          }
-          if (callbacks.onFindGateKey) {
-            if (!callbacks.onFindGateKey()) return;
-          }
-          state.keyFound = true;
-          keyGlintNode.visible = false;
-        }
-      }
+      interactable: entranceBushInteract
     });
-    const keyGlintNode = wBox(0.08, 0.22, -0.18, 0.08, 0.02, 0.14, 'brassPolished', {
-      emissive: 0.45,
-      parent: entranceBush
-    });
+    // Detailed glinting 3D Brass Key tucked visibly at the front-left edge of the bush (also directly clickable!)
+    const keyGlintNode = engine.addNode({ pos: [-0.28, 0.24, -0.34], rot: [0.25, 0.65, 0.15], dynamic: true }, entranceBush);
+    engine.addNode({ pos: [0, 0, -0.055], mesh: engine.torus(0.032, 0.008, 12, 8), tex: 'brassPolished', color: [1.0, 0.85, 0.28], emissive: 0.55, interactable: entranceBushInteract }, keyGlintNode);
+    wBox(0, 0, 0.02, 0.018, 0.012, 0.11, 'brassPolished', { color: [1.0, 0.85, 0.28], emissive: 0.55, parent: keyGlintNode, interactable: entranceBushInteract });
+    wBox(0.016, 0, 0.055, 0.022, 0.012, 0.014, 'brassPolished', { color: [1.0, 0.85, 0.28], emissive: 0.55, parent: keyGlintNode, interactable: entranceBushInteract });
+    wBox(0.014, 0, 0.032, 0.018, 0.012, 0.014, 'brassPolished', { color: [1.0, 0.85, 0.28], emissive: 0.55, parent: keyGlintNode, interactable: entranceBushInteract });
 
     // Overgrown 3D Tall Wild Grass & Weed Clumps ('mato') Blanket Across the Entire Map!
     [
@@ -1969,6 +1980,8 @@
         }
       };
       shapeFn(pNode, partInteract);
+      // Generous invisible hitbox so small floor parts (gears, wiring, spring) are always easy to aim & pick up!
+      wBox(0, 0.14, 0, 0.55, 0.35, 0.55, 'metal', { noDraw: true, parent: pNode, interactable: partInteract });
     }
     // 1. Gear 1 ('engrenagem.glb') in a bush/mato near the house ([-6.0, 0.02, 10.2])
     spawnElevatorPart('gear1', '⚙ Pegar Engrenagem 1 (No Mato Perto da Casa)', -6.0, 0.02, 10.2, (p, inter) => {
@@ -1992,8 +2005,8 @@
         engine.addNode({ pos: [0, si * 0.035, 0], rot: [0.14, 0, 0], mesh: engine.torus(0.065, 0.014, 14, 8), tex: 'chromePolished', interactable: inter }, p);
       }
     });
-    // 4. Gear 2 ('engrenagem.glb') inside 1st-floor Hospital Ward Bed ('Leito') ([9.25, 0.65, 39.2])
-    spawnElevatorPart('gear2', '⚙ Pegar Engrenagem 2 (Sobre o Leito do Hospital)', 9.25, 0.65, 39.2, (p, inter) => {
+    // 4. Gear 2 ('engrenagem.glb') right in front of the Hospital main entrance ([2.25, 0.02, 31.8])!
+    spawnElevatorPart('gear2', '⚙ Pegar Engrenagem 2 (Frente do Hospital HGP)', 2.25, 0.02, 31.8, (p, inter) => {
       if (global.PartsFactory && global.PartsFactory.spawn) {
         global.PartsFactory.spawn(engine, 'gear', { pos: [0, 0.02, 0], rot: [0, 0.8, 0], scale: 1.0, parent: p, interactable: inter });
       } else {
@@ -2251,6 +2264,65 @@
     makeElevBtnTex('elevBtn_UP', '▲', '#222826', '#4dff88');
     makeElevBtnTex('elevBtn_DN', '▼', '#28201e', '#ff5a45');
 
+    // Moldy & Rusty Interior Elevator Cab Door Texture ('elevCabDoorTex') shown when cab doors close during travel!
+    {
+      const dc = document.createElement('canvas');
+      dc.width = 256; dc.height = 512;
+      const dg = dc.getContext('2d');
+      // Aged dull steel base with vertical brushed grain
+      dg.fillStyle = '#5a5750';
+      dg.fillRect(0, 0, 256, 512);
+      for (let x = 0; x < 256; x += 3) {
+        dg.fillStyle = (x % 6 === 0) ? 'rgba(98,94,86,0.18)' : 'rgba(34,32,28,0.16)';
+        dg.fillRect(x, 0, 2, 512);
+      }
+      // Subtle recessed door panel border
+      dg.strokeStyle = 'rgba(26,22,18,0.65)'; dg.lineWidth = 6; dg.strokeRect(10, 12, 236, 488);
+      // Heavy dripping rust streaks from top track & bottom corrosion
+      const rustPatches = [
+        [24, 30, 48], [220, 44, 52], [128, 22, 42], [32, 470, 62], [218, 482, 58],
+        [120, 468, 54], [18, 250, 44], [238, 310, 46], [90, 180, 36], [178, 360, 40]
+      ];
+      rustPatches.forEach(([rx, ry, rr]) => {
+        const gr = dg.createRadialGradient(rx, ry, 4, rx, ry, rr);
+        gr.addColorStop(0, 'rgba(116,48,18,0.86)');
+        gr.addColorStop(0.55, 'rgba(84,36,15,0.48)');
+        gr.addColorStop(1, 'rgba(60,30,18,0)');
+        dg.fillStyle = gr;
+        dg.beginPath(); dg.arc(rx, ry, rr, 0, Math.PI * 2); dg.fill();
+      });
+      // Dark damp hospital mold blotches matching the quilted cab walls
+      const moldPatches = [
+        [72, 110, 56], [190, 150, 62], [64, 340, 66], [184, 270, 54], [130, 410, 58], [48, 210, 42]
+      ];
+      moldPatches.forEach(([mx, my, mr]) => {
+        const gm = dg.createRadialGradient(mx, my, 4, mx, my, mr);
+        gm.addColorStop(0, 'rgba(22,28,20,0.82)');
+        gm.addColorStop(0.5, 'rgba(38,44,30,0.45)');
+        gm.addColorStop(1, 'rgba(42,46,34,0)');
+        dg.fillStyle = gm;
+        dg.beginPath(); dg.arc(mx, my, mr, 0, Math.PI * 2); dg.fill();
+      });
+      // Vertical drip streaks
+      for (let i = 0; i < 18; i++) {
+        const sx = 12 + ((i * 37) % 232), sy = (i * 53) % 260, sh = 70 + ((i * 29) % 160);
+        dg.fillStyle = (i % 2 === 0) ? 'rgba(92,40,16,0.34)' : 'rgba(20,24,18,0.34)';
+        dg.fillRect(sx, sy, 3 + (i % 3), sh);
+      }
+      // Dark weathered rubber meeting edge strips along left & right edges
+      dg.fillStyle = '#181614';
+      dg.fillRect(0, 0, 8, 512);
+      dg.fillRect(248, 0, 8, 512);
+      const gl = engine.gl, dtTex = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, dtTex);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, dc);
+      engine.textures.elevCabDoorTex = dtTex;
+    }
+
     // Digital Alarm-Clock Style 7-Segment LED Elevator Display ('elevDigitalDisplay') showing S, T, 1, 2, 3 & ▲/▼!
     const elevDispCanvas = document.createElement('canvas');
     elevDispCanvas.width = 256;
@@ -2332,6 +2404,10 @@
     }
     // Soft dim fluorescent lamp fitted directly inside the black ceiling cutout (x=+0.52, z=0.0)!
     wBox(0.52, 2.805, 0.0, 0.72, 0.03, 0.56, 'lampGlow', { color: [0.84, 0.90, 0.85], emissive: 0.42, parent: elevatorCab });
+    // Interior Cab Sliding Doors (rusty & moldy steel) that travel WITH the cab and close cleanly toward the inside!
+    const cabDoorL = wBox(1.15, 1.19,  0.42, 0.035, 2.34, 0.84, 'elevCabDoorTex', { stretchUV: true, dynamic: true, parent: elevatorCab });
+    const cabDoorR = wBox(1.15, 1.19, -0.42, 0.035, 2.34, 0.84, 'elevCabDoorTex', { stretchUV: true, dynamic: true, parent: elevatorCab });
+    state.cabDoors = { left: cabDoorL, right: cabDoorR };
 
     // FIFO Ordered Elevator Stop Queue (e.g. pressing 3 -> 1 -> 2 -> S visits each floor in exact pressed order!)
     state.elevatorQueue = [];
@@ -2356,19 +2432,18 @@
       }
     }
 
-    // Physical 3D Rusty Interior Floor Button Panel with RECESSED buttons & thin rusty bezel collars (zero mirrored side edges!)
-    wBox(0.56, 1.44, -1.230, 0.21, 0.78, 0.014, 'elevPanelRustTex', { stretchUV: true, parent: elevatorCab });
+    // Real 3D Elevator Control Panel ('painel do elevador.glb') with its 5 REAL 3D animated buttons (1, 2, 3, T, S) that press IN and GLOW!
     const cabButtons = [];
     const cabBtnOrder = [
-      { fl:  3, code: '3', name: '3º Andar', y: 1.70 },
-      { fl:  2, code: '2', name: '2º Andar', y: 1.57 },
-      { fl:  1, code: '1', name: '1º Andar', y: 1.44 },
-      { fl:  0, code: 'T', name: 'Térreo',   y: 1.31 },
-      { fl: -1, code: 'S', name: 'Subsolo',  y: 1.18 }
+      { fl:  1, code: '1', name: '1º Andar', y: 1.685 },
+      { fl:  2, code: '2', name: '2º Andar', y: 1.555 },
+      { fl:  3, code: '3', name: '3º Andar', y: 1.430 },
+      { fl:  0, code: 'T', name: 'Térreo',   y: 1.305 },
+      { fl: -1, code: 'S', name: 'Subsolo',  y: 1.175 }
     ];
-    const bezelRust = [0.38, 0.20, 0.12];
+    const cabInteractMap = {};
     cabBtnOrder.forEach((b) => {
-      const btnInteract = {
+      cabInteractMap[b.code] = {
         getLabel: () => {
           if (!isElevatorReady()) {
             const p = state.elevatorParts;
@@ -2383,17 +2458,26 @@
           enqueueElevatorFloor(b.fl, b.code, b.name);
         }
       };
-      // Thin raised rusty metal bezel collar framing the recessed button socket (completely hides button side edges!)
-      wBox(0.56, b.y + 0.044, -1.217, 0.098, 0.010, 0.014, 'metal', { color: bezelRust, parent: elevatorCab }); // Top bezel
-      wBox(0.56, b.y - 0.044, -1.217, 0.098, 0.010, 0.014, 'metal', { color: bezelRust, parent: elevatorCab }); // Bottom bezel
-      wBox(0.56 - 0.044, b.y, -1.217, 0.010, 0.088, 0.014, 'metal', { color: bezelRust, parent: elevatorCab }); // Left bezel
-      wBox(0.56 + 0.044, b.y, -1.217, 0.010, 0.088, 0.014, 'metal', { color: bezelRust, parent: elevatorCab }); // Right bezel
-      // Recessed paper-thin button face tucked inside the rusty bezel collar!
-      const btnNode = wBox(0.56, b.y, -1.221, 0.078, 0.078, 0.002, 'elevBtn_' + b.code, {
-        stretchUV: true, emissive: 0.22, dynamic: true, parent: elevatorCab, interactable: btnInteract
-      });
-      cabButtons.push({ fl: b.fl, code: b.code, node: btnNode });
     });
+    if (global.PropsFactory && global.PropsFactory.attachElevatorPanel) {
+      const builtPanel = global.PropsFactory.attachElevatorPanel(engine, elevatorCab, {
+        pos: [0.56, 1.05, -1.212],
+        rot: [0, 0, 0],
+        interactMap: cabInteractMap
+      });
+      cabBtnOrder.forEach((b) => {
+        const bNode = builtPanel.btnNodes[b.code];
+        // Also add a generous invisible hitbox over the 3D button so clicking feels effortless from any angle!
+        wBox(0.56, b.y, -1.180, 0.095, 0.095, 0.028, 'metal', { noDraw: true, parent: elevatorCab, interactable: cabInteractMap[b.code] });
+        cabButtons.push({ fl: b.fl, code: b.code, node: bNode, press: 0 });
+      });
+    } else {
+      wBox(0.56, 1.44, -1.230, 0.21, 0.78, 0.014, 'elevPanelRustTex', { stretchUV: true, parent: elevatorCab });
+      cabBtnOrder.forEach((b) => {
+        const bn = wBox(0.56, b.y, -1.216, 0.08, 0.08, 0.01, 'elevBtn_' + b.code, { stretchUV: true, dynamic: true, parent: elevatorCab, interactable: cabInteractMap[b.code] });
+        cabButtons.push({ fl: b.fl, code: b.code, node: bn, press: 0 });
+      });
+    }
     state.cabButtons = cabButtons;
 
     // Sealed Concrete Elevator Shaft Enclosure (Subsolo -3.6m to Roof +14.4m) — ZERO gap looking up or down the shaft!
@@ -3012,6 +3096,11 @@
         if (ef.doorR) { ef.doorR.pos[0] =  ef.slide * 0.82; ef.doorR.scale[0] = 1.0 - ef.slide * 0.48; }
         if (ef.slide > maxOpenSlide) maxOpenSlide = ef.slide;
       }
+      // Sync the cab's OWN rusty & moldy interior sliding doors (closed tight while moving, telescoped cleanly behind surround when open!)
+      cabDoorL.pos[2]   =  0.42 + maxOpenSlide * 0.61;
+      cabDoorR.pos[2]   = -0.42 - maxOpenSlide * 0.61;
+      cabDoorL.scale[2] =  1.0 - maxOpenSlide * 0.54;
+      cabDoorR.scale[2] =  1.0 - maxOpenSlide * 0.54;
 
       let elevDir = 0;
       if (needsMove) {
@@ -3060,7 +3149,15 @@
         const cb = cabButtons[bi];
         const isQueued = state.elevatorQueue.includes(cb.fl);
         const isActiveTarget = (state.elevatorTargetFloor === cb.fl && needsMove);
-        cb.node.emissive = (isActiveTarget || isQueued) ? 0.92 : 0.22;
+        const lit = isActiveTarget || isQueued;
+        // Smooth physical button press-in effect (-1.1cm inward) + warm amber backlit glow on the real 3D button!
+        const tgtPress = lit ? 1.0 : 0.0;
+        cb.press = (cb.press || 0) + (tgtPress - (cb.press || 0)) * Math.min(1, clDt * 14.0);
+        if (cb.node) {
+          cb.node.pos[2] = -cb.press * 0.011;
+          cb.node.emissive = cb.press * 0.72;
+          cb.node.color = lit ? [1.0, 0.86, 0.54] : [0.96, 0.96, 0.96];
+        }
       }
       const curDispCode = curIdx === -1 ? 'S' : (curIdx === 0 ? 'T' : String(curIdx));
       redrawElevatorDisplay(curDispCode, elevDir, !!(state.hospitalPowerOn || elevDir !== 0));
